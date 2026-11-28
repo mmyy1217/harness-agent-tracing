@@ -1,0 +1,1096 @@
+function artifactHref(snapshotName) {
+  if (!snapshotName || /[\/\\]|\.\./.test(snapshotName)) return null;
+  const encoded = encodeURIComponent(snapshotName);
+  return LIVE_API ? `/artifacts/${encoded}` : `artifacts/${encoded}`;
+}
+
+function inferTriggerCommand(it) {
+  const k = String(it.kind || '').toLowerCase();
+  if (k === 'action') return 'agent-trace action';
+  if (k === 'evidence') return 'agent-trace evidence';
+  if (k === 'result') {
+    const hasCmdLog = (it.artifacts || []).some(a => a && a.kind === 'command_log');
+    return hasCmdLog ? 'agent-trace run' : 'agent-trace result';
+  }
+  return k ? `agent-trace ${k}` : '';
+}
+
+function renderMeasurementsTable(rows, primaryMetric) {
+  if (!Array.isArray(rows) || !rows.length) return '';
+  const priority = ['case', 'shape', 'name', 'rows', 'width', 'hidden', 'k', 'dtype', 'input', 'dist'];
+  const keySet = new Set();
+  for (const row of rows) {
+    if (row && typeof row === 'object') {
+      for (const k of Object.keys(row)) keySet.add(k);
+    }
+  }
+  const cols = [];
+  for (const k of priority) {
+    if (keySet.has(k)) { cols.push(k); keySet.delete(k); }
+  }
+  if (primaryMetric && keySet.has(primaryMetric)) {
+    cols.push(primaryMetric); keySet.delete(primaryMetric);
+  }
+  for (const k of keySet) cols.push(k);
+  if (!cols.length) return '';
+  const isNumCol = {};
+  for (const c of cols) {
+    const vals = rows.map(r => r && r[c]).filter(v => v !== undefined && v !== null);
+    isNumCol[c] = vals.length > 0 && vals.every(v => typeof v === 'number');
+  }
+  const head = cols.map(c => {
+    const cls = [isNumCol[c] ? 'num' : '', c === primaryMetric ? 'primary-col' : ''].filter(Boolean).join(' ');
+    return `<th${cls ? ` class="${cls}"` : ''}>${esc(c)}</th>`;
+  }).join('');
+  const body = rows.map(r => {
+    const tds = cols.map(c => {
+      const v = r ? r[c] : undefined;
+      const cls = [isNumCol[c] ? 'num' : '', c === primaryMetric ? 'primary-col' : ''].filter(Boolean).join(' ');
+      let txt = '-';
+      let titleAttr = '';
+      if (v !== undefined && v !== null) {
+        if (Array.isArray(v)) {
+          const allPrim = v.every(x => x === null || typeof x !== 'object');
+          txt = allPrim ? v.map(x => fmtVal(x)).join(', ') : JSON.stringify(v);
+        } else if (typeof v === 'object') {
+          txt = JSON.stringify(v);
+        } else {
+          txt = fmtVal(v);
+          if (typeof v === 'number' && String(v) !== txt) {
+            titleAttr = ` title="${esc(String(v))}"`;
+          }
+        }
+      }
+      return `<td${cls ? ` class="${cls}"` : ''}${titleAttr}>${esc(txt)}</td>`;
+    }).join('');
+    return `<tr>${tds}</tr>`;
+  }).join('');
+  return `<div class="meas-wrap"><table class="meas-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div><details style="margin-top:4px"><summary style="cursor:pointer;font-size:11px;color:var(--muted)">原始 JSON</summary><pre style="margin-top:4px">${esc(JSON.stringify(rows, null, 2))}</pre></details>`;
+}
+
+function renderDiffHtml(diffText) {
+  if (!diffText) return '<div style="padding:10px;color:var(--muted);font-size:12px">与父节点内容完全一致，无行级差异。</div>';
+  const rawLines = String(diffText).split('\n');
+  let inHunk = false;
+  const lines = rawLines.map((ln, idx) => {
+    let cls = 'diff-ctx';
+    if (ln.startsWith('diff --git ') || ln.startsWith('index ')) {
+      inHunk = false;
+      cls = 'diff-meta';
+    } else if (ln.startsWith('--- ') && idx + 1 < rawLines.length && rawLines[idx + 1].startsWith('+++ ')) {
+      inHunk = false;
+      cls = 'diff-meta';
+    } else if (ln.startsWith('+++ ') && !inHunk) {
+      cls = 'diff-meta';
+    } else if (ln.startsWith('@@')) {
+      inHunk = true;
+      cls = 'diff-hunk';
+    } else if (inHunk && ln.startsWith('+')) {
+      cls = 'diff-add';
+    } else if (inHunk && ln.startsWith('-')) {
+      cls = 'diff-del';
+    }
+    return `<span class="diff-line ${cls}">${esc(ln)}</span>`;
+  }).join('');
+  return `<div class="diff-pre">${lines}</div>`;
+}
+
+function renderSourceHtml(sourceText) {
+  if (!sourceText) return '<div style="padding:10px;color:var(--muted);font-size:12px">暂无内联源码内容。</div>';
+  const lines = String(sourceText).split('\n').map((ln, idx) =>
+    `<span class="diff-line diff-ctx"><span class="code-ln">${idx + 1}</span>${esc(ln)}</span>`
+  ).join('');
+  return `<div class="diff-pre">${lines}</div>`;
+}
+
+function renderItemCard(it) {
+  const cs = catStyle(it.category);
+  const metrics = Object.entries(it.metrics || {})
+    .map(([k, v]) => `<span class="metric-chip">${esc(k)}=${esc(fmtVal(v))}</span>`).join(' ');
+  const dur = it.duration_s != null ? `<span class="pill">${fmtDur(it.duration_s)}</span>` : '';
+  const trig = inferTriggerCommand(it);
+  const trigHtml = trig ? `<span class="trigger-cmd" title="触发该记录的 CLI 命令">${esc(trig)}</span>` : '';
+  const target = it.target ? `<div class="item-meta">目标/命令: <code>${esc(it.target)}</code></div>` : '';
+  const detail = it.detail ? `<div class="item-meta" style="white-space:pre-wrap;line-height:1.5">${esc(it.detail)}</div>` : '';
+  const err = it.error ? `<div class="item-error">${esc(it.error)}</div>` : '';
+  const arts = (it.artifacts || []).length
+    ? `<div class="item-meta">产物: ${(it.artifacts || []).map(a => {
+        const href = a && a.snapshot ? artifactHref(a.snapshot) : null;
+        const lbl = esc(a.label || a.path);
+        return href ? `<a class="artifact-link" href="${esc(href)}" target="_blank" rel="noopener">${lbl} ↗</a>` : `<code>${lbl}</code>`;
+      }).join(' ')}</div>`
+    : '';
+  const eqBadge = it.evidence_quality
+    ? `<span class="pill" style="font-size:10px;padding:0 5px;color:${it.evidence_quality === 'exclusive' ? '#34d399' : '#fde68a'};border-color:${it.evidence_quality === 'exclusive' ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.45)'}">${esc(it.evidence_quality)}</span>`
+    : '';
+  const roleBadge = (it.role === 'reference' || it.role === 'control')
+    ? `<span class="pill" title="作为基线对照复测的 span，不覆盖本尝试自身指标与结论" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,0.4)">对照复测</span>`
+    : '';
+  const caseBadge = it.case
+    ? `<span class="pill" style="font-size:10px;padding:0 5px;color:#cbd5e1;border-color:rgba(148,163,184,0.35)">${esc(it.case)}</span>`
+    : '';
+  const supBadge = it.superseded ? '<span class="pill" style="color:var(--muted);border-color:rgba(148,163,184,0.35)">已修订覆盖</span>' : '';
+  const supStyle = it.superseded ? ';opacity:0.62' : '';
+  return `<div class="item-card" style="border-left-color:${cs.color}${supStyle}">
+    <div class="item-top">
+      <span class="prim-badge" style="background:${cs.bg};color:${cs.color};border:1px solid ${cs.border}" title="${esc(it.primitive_label || it.primitive)}">${esc(it.primitive || 'custom')}</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${roleBadge}${caseBadge}${eqBadge}${supBadge}${trigHtml}${dur}<span class="status-badge ${statusClass(it.status)}">${esc(it.status || 'ok')}</span></div>
+    </div>
+    <div class="item-title">${esc(it.title)}</div>
+    ${target}${detail}
+    ${Array.isArray(it.measurements) && it.measurements.length ? `<details${it.measurements.length <= 10 ? ' open' : ''}><summary style="cursor:pointer;font-size:11.5px;color:var(--muted);margin-top:4px">${it.measurements.length} 行测量数据</summary>${renderMeasurementsTable(it.measurements, (DAG.meta || {}).primary_metric)}</details>` : ''}
+    ${metrics ? `<div class="metric-row" style="margin-top:5px;margin-bottom:0">${metrics}</div>` : ''}
+    ${arts}${err}
+  </div>`;
+}
+
+function renderHotCardHtml(hot, highlightNodeId) {
+  const revs = hot.revisions || [];
+  const latest = revs[revs.length - 1] || {};
+  const hasWarn = hot.drift_status && hot.drift_status !== 'ok';
+  const nodesHtml = (hot.all_nodes || hot.nodes || []).map(nid =>
+    `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(nid)}" style="${nid === highlightNodeId ? 'box-shadow:0 0 0 1px #5eead4' : ''}">${esc(nid)}</button>`
+  ).join(' ');
+  const evCandsHtml = (hot.evidence_candidate_ids || []).length
+    ? `<div class="oh-kv-row" style="margin-top:4px"><span class="oh-kv-key">证据指向候选:</span><span class="oh-kv-val">${hot.evidence_candidate_ids.map(cid => `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(cid)}">${esc(cid)}</button>`).join(' ')}</span></div>`
+    : '';
+  const revsHtml = revs.map(r => {
+    const rWarn = r.drift_status && r.drift_status !== 'ok'
+      ? `<div class="oh-warn-box">⚠ ${esc(r.drift_status === 'missing' ? '源文件缺失' : '摘要漂移')}（保留上次已验证内容 · 检查于 ${esc(fmtShortIso(r.checked_at))}）：${esc(r.drift_error || '')}</div>`
+      : '';
+    const snaps = (r.evidence_snapshots || []).map(sp => {
+      const okTag = sp.verified ? '<span style="color:#34d399">✓</span>' : '<span style="color:#fbbf24">⚠ 漂移</span>';
+      return `<div style="font-size:11px;color:var(--muted)">${okTag} <code>${esc(sp.path)}</code></div>`;
+    }).join('');
+    const srcs = (r.evidence_sources || []).map(s => `<code>${esc(s)}</code>`).join(' ');
+    return `<div class="oh-rev-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+        <span style="font-weight:700;font-size:11.5px;color:#e2e8f0">r${esc(r.revision)} · ${esc(r.kind || 'observation')}</span>
+        <span style="font-size:10.5px;color:var(--muted)">策略: ${esc((r.nodes || []).join(', ') || '-')}</span>
+      </div>
+      <div style="font-size:12px;color:var(--text-bright);line-height:1.5;white-space:pre-wrap">${esc(r.statement || '')}</div>
+      ${r.applicability ? `<div class="item-meta"><b>适用条件:</b> ${esc(r.applicability)}</div>` : ''}
+      ${r.limitations ? `<div class="item-meta"><b>局限/边界:</b> ${esc(r.limitations)}</div>` : ''}
+      ${srcs ? `<div class="item-meta"><b>原始证据路径:</b> ${srcs}</div>` : ''}
+      ${snaps}
+      ${rWarn}
+    </div>`;
+  }).join('');
+  return `<div class="oh-kb-card ${hasWarn ? 'has-warn' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+      <span style="font-weight:700;color:#5eead4">Hot ${esc(hot.id)} (最新 r${esc(hot.latest_revision || revs.length)})</span>
+      <span class="pill" style="font-size:10.5px;${hasWarn ? 'color:#fbbf24;border-color:rgba(245,158,11,.45)' : 'color:#cbd5e1'}">${esc(hot.readiness_label || '待审阅')}</span>
+    </div>
+    <div class="oh-kv-row"><span class="oh-kv-key">关联策略:</span><span class="oh-kv-val">${nodesHtml || '-'}</span></div>
+    ${evCandsHtml}
+    ${revs.length > 1
+      ? `<details open><summary style="cursor:pointer;font-size:11px;color:var(--muted);margin-top:6px">共 ${revs.length} 个修订版本</summary>${revsHtml}</details>`
+      : revsHtml}
+  </div>`;
+}
+
+function renderCooledCardHtml(c) {
+  const succs = Array.isArray(c.successors) && c.successors.length ? c.successors : (c.successor ? [c.successor] : []);
+  const hasWarn = Boolean(succs.length || (c.drift_status && c.drift_status !== 'ok') || ['needs_revalidation', 'superseded'].includes(c.status));
+  const rev = c.review || {};
+  const prov = c.provenance || {};
+  const succWarn = succs.length
+    ? succs.map(s => `<div class="oh-warn-box">⚠ 截至上次同步（${esc(fmtShortIso(c.checked_at))}）：该版本已被后继 <code>${esc(s.version)}</code> 标记为 <b>${esc(s.status)}</b>${s.reason ? ' — ' + esc(s.reason) : ''}</div>`).join('')
+    : (['needs_revalidation', 'superseded'].includes(c.status)
+      ? `<div class="oh-warn-box">⚠ 截至上次同步（${esc(fmtShortIso(c.checked_at))}）：当前状态为 <b>${esc(c.status)}</b></div>`
+      : '');
+  const driftWarn = (c.drift_status && c.drift_status !== 'ok')
+    ? `<div class="oh-warn-box">⚠ 源文件${esc(c.drift_status === 'missing' ? '缺失' : '漂移')}（保留上次已验证内容 · 检查于 ${esc(fmtShortIso(c.checked_at))}）：${esc(c.drift_error || '')}</div>`
+    : '';
+  return `<div class="oh-kb-card cooled ${hasWarn ? 'has-warn' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+      <span style="font-weight:700;color:#c4b5fd">Cooled ${esc(c.id)}${c.version ? ' · ' + esc(c.version) : ''}</span>
+      <span class="status-badge ${c.status === 'active' && !succs.length ? 'st-passed' : 'st-parked'}">${esc(succs.length ? succs[0].status : (c.status || 'active'))}</span>
+    </div>
+    ${c.reason ? `<div class="item-meta"><b>绑定理由:</b> ${esc(c.reason)}</div>` : ''}
+    ${c.statement ? `<div style="font-size:12px;color:var(--text-bright);margin-top:4px;line-height:1.5">${esc(c.statement)}</div>` : ''}
+    ${c.applicability ? `<div class="item-meta"><b>适用条件:</b> ${esc(c.applicability)}</div>` : ''}
+    ${c.limitations ? `<div class="item-meta"><b>局限/边界:</b> ${esc(c.limitations)}</div>` : ''}
+    ${c.evidence_summary ? `<div class="item-meta"><b>独立复核摘要:</b> ${esc(c.evidence_summary)}</div>` : ''}
+    ${rev.reviewer ? `<div class="item-meta"><b>人工审批:</b> ${esc(rev.reviewer)} · ${esc(rev.reviewed_at || '')}${rev.delivery ? ' · delivery=' + esc(rev.delivery) : ''}${c.approval_sha256 ? ' · approval_sha=' + esc(String(c.approval_sha256).slice(0, 12)) : ''}</div>` : ''}
+    ${prov.hot_id ? `<div class="item-meta"><b>来源 Hot:</b> ${esc(prov.hot_id)} r${esc(prov.revision || '')}${prov.operator ? ' (' + esc(prov.operator) + ')' : ''}</div>` : ''}
+    <div class="item-meta"><b>文件:</b> <code>${esc(c.path)}</code></div>
+    ${succWarn}${driftWarn}
+  </div>`;
+}
+
+function renderStrategyDrawer(sn) {
+  const drawer = document.getElementById('detail-drawer');
+  const resizer = document.getElementById('drawer-resizer');
+  const oh = ohData();
+  if (!sn || !oh) {
+    drawer.classList.add('hidden');
+    if (resizer) resizer.classList.add('hidden');
+    return;
+  }
+  drawer.classList.remove('hidden');
+  if (resizer) resizer.classList.remove('hidden');
+  drawer.style.width = state.drawerWidth + 'px';
+
+  document.getElementById('drawer-title').textContent = `策略 ${sn.id}: ${sn.hypothesis || sn.id}`;
+  const stEl = document.getElementById('drawer-status');
+  if (stEl) {
+    stEl.textContent = sn.status || 'open';
+    stEl.className = `status-badge ${statusClass(sn.status || 'open')}`;
+  }
+  const subParts = [
+    sn.parent ? `父策略: ${sn.parent}` : '根策略',
+    sn.mechanism_id ? `机制: ${sn.mechanism_id}` : null,
+    sn.is_current ? '当前活跃策略' : null,
+  ].filter(Boolean);
+  document.getElementById('drawer-sub').textContent = subParts.join(' · ');
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'none';
+
+  const body = document.getElementById('drawer-body');
+  const kn = oh.knowledge || {};
+  const attById = Object.fromEntries((DAG.attempts || []).map(a => [a.id, a]));
+  const srunById = Object.fromEntries((oh.standalone_runs || []).map(r => [r.run_id, r]));
+  const hotById = Object.fromEntries((kn.hot || []).map(h => [h.id, h]));
+  const cooledByKey = Object.fromEntries((kn.cooled || []).map(c => [c.key, c]));
+
+  let html = '';
+  // 1. Strategy overview & search-plan@1
+  const plan = sn.plan;
+  const planHtml = plan ? `
+    <div class="oh-kv-grid" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
+      <div class="oh-kv-row"><span class="oh-kv-key">机制 ID:</span><span class="oh-kv-val"><code>${esc(plan.mechanism_id || sn.mechanism_id || '')}</code></span></div>
+      ${plan.expected ? `<div class="oh-kv-row"><span class="oh-kv-key">预期收益:</span><span class="oh-kv-val">${esc(plan.expected)}</span></div>` : ''}
+      ${plan.falsifier ? `<div class="oh-kv-row"><span class="oh-kv-key">证伪条件:</span><span class="oh-kv-val" style="color:#fca5a5">${esc(plan.falsifier)}</span></div>` : ''}
+      ${plan.keep ? `<div class="oh-kv-row"><span class="oh-kv-key">保留条件:</span><span class="oh-kv-val" style="color:#6ee7b7">${esc(plan.keep)}</span></div>` : ''}
+      ${plan.discard ? `<div class="oh-kv-row"><span class="oh-kv-key">放弃条件:</span><span class="oh-kv-val" style="color:#fcd34d">${esc(plan.discard)}</span></div>` : ''}
+      ${plan.simplification ? `<div class="oh-kv-row"><span class="oh-kv-key">简化判断:</span><span class="oh-kv-val">${esc(plan.simplification)}</span></div>` : ''}
+      ${plan.changed_conditions ? `<div class="oh-kv-row"><span class="oh-kv-key">条件变化:</span><span class="oh-kv-val">${esc(plan.changed_conditions)}</span></div>` : ''}
+      ${(plan.prior_nodes || []).length ? `<div class="oh-kv-row"><span class="oh-kv-key">前置策略:</span><span class="oh-kv-val">${plan.prior_nodes.map(pid => `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(pid)}">${esc(pid)}</button>`).join(' ')}</span></div>` : ''}
+      ${plan.drift_status && plan.drift_status !== 'ok' ? `<div class="oh-warn-box">⚠ 计划文件漂移（${esc(fmtShortIso(plan.checked_at))}）：${esc(plan.drift_error || '')}</div>` : ''}
+    </div>` : '';
+  const selReasons = (sn.select_reasons || []).map(sr => `<div class="item-meta">· ${esc(sr.reason)}${sr.at ? ' (' + esc(fmtShortIso(sr.at)) + ')' : ''}</div>`).join('');
+  html += `<div class="section">
+    <div class="section-title"><span>策略定位与机制契约</span>${sn.parent ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(sn.parent)}">↑ 父策略 ${esc(sn.parent)}</button>` : ''}</div>
+    <div class="oh-kv-grid">
+      <div class="oh-kv-row"><span class="oh-kv-key">核心假设:</span><span class="oh-kv-val">${esc(sn.hypothesis || '-')}</span></div>
+      ${sn.scope ? `<div class="oh-kv-row"><span class="oh-kv-key">适用范围:</span><span class="oh-kv-val">${esc(sn.scope)}</span></div>` : ''}
+      ${sn.status_reason ? `<div class="oh-kv-row"><span class="oh-kv-key">状态说明:</span><span class="oh-kv-val">${esc(sn.status_reason)}</span></div>` : ''}
+    </div>
+    ${selReasons ? `<div style="margin-top:6px"><div style="font-size:11px;color:var(--muted);font-weight:600">选择切换理由:</div>${selReasons}</div>` : ''}
+    ${planHtml}
+  </div>`;
+
+  // 2. Candidates under this strategy
+  const cids = sn.candidate_ids || [];
+  const candRows = cids.map(cid => {
+    const a = attById[cid];
+    if (!a) return `<div class="item-card"><div class="item-title">${esc(cid)}</div></div>`;
+    const mChips = Object.entries(a.metrics || {}).slice(0, 2).map(([k, v]) => `<span class="metric-chip">${esc(k)}: ${esc(fmtVal(v))}</span>`).join(' ');
+    const prom = DAG.promoted_attempt_id === cid ? '<span class="pill" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ 协调者晋升</span>' : '';
+    return `<div class="item-card" data-jump-attempt="${esc(cid)}" style="cursor:pointer;border-left-color:#3b82f6">
+      <div class="item-top">
+        <span style="font-weight:700;color:#93c5fd">${esc(cid)} ${prom}</span>
+        <span class="status-badge ${statusClass(a.status)}">${esc(a.status || 'ok')}</span>
+      </div>
+      <div class="item-title">${esc(displayTitle(a))}</div>
+      ${mChips ? `<div class="metric-row" style="margin-top:4px;margin-bottom:2px">${mChips}</div>` : ''}
+      ${a.summary ? `<div class="item-meta">${esc(a.summary)}</div>` : ''}
+    </div>`;
+  }).join('');
+  html += `<div class="section">
+    <div class="section-title"><span>该策略下的候选版本（点击查看代码与测量）</span><span>${cids.length} 个</span></div>
+    ${candRows || '<div style="font-size:12px;color:var(--muted)">该策略下尚无已登记候选。</div>'}
+  </div>`;
+
+  // 3. Standalone runs under this strategy
+  const rids = sn.standalone_run_ids || [];
+  const runRows = rids.map(rid => {
+    const r = srunById[rid];
+    if (!r) return '';
+    const inCand = r.input_candidate_id
+      ? `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(r.input_candidate_id)}">基于候选 ${esc(r.input_candidate_id)}</button>`
+      : '<span class="pill" style="font-size:10px;padding:0 5px">无绑定候选</span>';
+    const arts = (r.artifacts || []).map(a => {
+      const href = a && a.snapshot ? artifactHref(a.snapshot) : null;
+      const lbl = esc(a.label || a.path);
+      return href ? `<a class="artifact-link" href="${esc(href)}" target="_blank" rel="noopener">${lbl} ↗</a>` : `<code>${lbl}</code>`;
+    }).join(' ');
+    return `<div class="item-card" style="border-left-color:#60a5fa">
+      <div class="item-top">
+        <span class="prim-badge" style="background:rgba(96,165,250,0.14);color:#93c5fd;border:1px solid rgba(96,165,250,0.35)">${esc(r.stage)}${r.operation ? ' / ' + esc(r.operation) : ''}</span>
+        <div style="display:flex;gap:5px;align-items:center">${inCand}<span class="status-badge ${statusClass(r.status)}">${esc(r.disposition ? 'closed:' + r.disposition : r.status)}</span></div>
+      </div>
+      <div class="item-title">${esc(r.run_id)}</div>
+      ${r.summary ? `<div class="item-meta" style="white-space:pre-wrap;line-height:1.45">${esc(r.summary)}</div>` : ''}
+      ${r.task_path ? `<div class="item-meta">TASK: <code>${esc(r.task_path)}</code>${r.result_path ? ' · RESULT: <code>' + esc(r.result_path) + '</code>' : ''}</div>` : ''}
+      ${arts ? `<div class="item-meta">产物: ${arts}</div>` : ''}
+    </div>`;
+  }).join('');
+  html += `<div class="section">
+    <div class="section-title"><span>独立 Run（分析 / 维护 / 关闭 / 进行中）</span><span>${rids.length} 条</span></div>
+    ${runRows || '<div style="font-size:12px;color:var(--muted)">该策略下暂无独立 Run。</div>'}
+  </div>`;
+
+  // 4. Hot knowledge revisions linked to this strategy
+  const hids = sn.hot_ids || [];
+  const hotHtml = hids.map(hid => hotById[hid] ? renderHotCardHtml(hotById[hid], sn.id) : '').join('');
+  html += `<div class="section">
+    <div class="section-title"><span>关联的 Hot 知识修订</span><span>${hids.length} 条</span></div>
+    ${hotHtml || '<div style="font-size:12px;color:var(--muted)">该策略尚未关联 Hot 知识。</div>'}
+  </div>`;
+
+  // 5. Cooled knowledge citations bound to this strategy
+  const ckeys = sn.cooled_keys || [];
+  const cooledHtml = ckeys.map(ck => cooledByKey[ck] ? renderCooledCardHtml(cooledByKey[ck]) : '').join('');
+  html += `<div class="section">
+    <div class="section-title"><span>引用的 Cooled 沉淀知识</span><span>${ckeys.length} 条</span></div>
+    ${cooledHtml || '<div style="font-size:12px;color:var(--muted)">该策略未引用外部 Cooled 知识。</div>'}
+  </div>`;
+
+  body.innerHTML = html;
+}
+
+function renderWarningsDrawer() {
+  const drawer = document.getElementById('detail-drawer');
+  const resizer = document.getElementById('drawer-resizer');
+  const oh = ohData();
+  if (!oh) return;
+  drawer.classList.remove('hidden');
+  if (resizer) resizer.classList.remove('hidden');
+  drawer.style.width = state.drawerWidth + 'px';
+
+  const kn = oh.knowledge || {};
+  const warns = kn.warnings || [];
+  document.getElementById('drawer-title').textContent = `知识失效与漂移提醒 (${warns.length})`;
+  const stEl = document.getElementById('drawer-status');
+  if (stEl) {
+    stEl.textContent = warns.length ? 'warning' : 'ok';
+    stEl.className = `status-badge ${warns.length ? 'st-parked' : 'st-passed'}`;
+  }
+  document.getElementById('drawer-sub').textContent = `截至上次同步 ${fmtShortIso(kn.checked_at)}（离线视图不实时轮询源目录）`;
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'none';
+
+  const body = document.getElementById('drawer-body');
+  if (!warns.length) {
+    body.innerHTML = '<div class="section"><div style="color:#34d399;font-size:12px">截至上次同步，所有已引用知识与计划文件均通过校验。</div></div>';
+    return;
+  }
+  body.innerHTML = `<div class="section">
+    <div class="section-title"><span>告警列表（保留上次已验证内容）</span><span>${warns.length} 条</span></div>
+    ${warns.map(w => {
+      const nids = w.search_node_ids || (w.search_node_id ? [w.search_node_id] : []);
+      const jump = nids.map(nid => `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(nid)}">查看策略 ${esc(nid)}</button>`).join(' ');
+      return `<div class="oh-kb-card has-warn">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+          <span style="font-weight:700;color:#fbbf24">${esc(w.kind || 'warning')}</span>
+          <span style="font-size:10.5px;color:var(--muted)">${esc(fmtShortIso(w.checked_at))}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-bright);line-height:1.45">${esc(w.message || '')}</div>
+        ${w.target ? `<div class="item-meta">目标: <code>${esc(w.target)}</code></div>` : ''}
+        ${jump ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${jump}</div>` : ''}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function renderDrawer() {
+  const drawer = document.getElementById('detail-drawer');
+  const resizer = document.getElementById('drawer-resizer');
+  if (state.drawerMode === 'warnings' && ohData()) {
+    renderWarningsDrawer();
+    return;
+  }
+  if (state.drawerMode === 'strategy' && ohData()) {
+    const sn = (ohData().strategy_nodes || []).find(n => n.id === state.selectedStrategyId);
+    const hideInAltView = state.view !== 'dag' && !state.drawerForcedInAltView;
+    if (!sn || hideInAltView) {
+      drawer.classList.add('hidden');
+      if (resizer) resizer.classList.add('hidden');
+      return;
+    }
+    renderStrategyDrawer(sn);
+    return;
+  }
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'flex';
+  const att = (DAG.attempts || []).find(a => a.id === state.selectedId);
+  const hideInAltView = state.view !== 'dag' && !state.drawerForcedInAltView;
+  if (!att || hideInAltView) {
+    drawer.classList.add('hidden');
+    if (resizer) resizer.classList.add('hidden');
+    return;
+  }
+  drawer.classList.remove('hidden');
+  if (resizer) resizer.classList.remove('hidden');
+  drawer.style.width = state.drawerWidth + 'px';
+
+  document.getElementById('drawer-title').textContent = `${att.id}: ${displayTitle(att)}`;
+  const stEl = document.getElementById('drawer-status');
+  if (stEl) {
+    const st = att.status || 'running';
+    stEl.textContent = st;
+    stEl.className = `status-badge ${statusClass(st)}`;
+  }
+  const git = att.git || {};
+  const gitTxt = git.commit ? ` · git ${git.commit.slice(0, 8)}${git.dirty ? ' (dirty)' : ''}` : '';
+  const tokTxt = (att.usage && att.usage.total_tokens > 0) ? ` · Token: ${fmtTokens(att.usage.total_tokens)}` : '';
+  document.getElementById('drawer-sub').textContent =
+    `Actor: ${att.actor} · ${timingCoverage([att])}${tokTxt}${gitTxt}`;
+
+  if (state.drawerTab === 'buckets') state.drawerTab = 'flow';
+  const cc = att.code_changes || { files: [], notes: [], total_added: 0, total_removed: 0 };
+  const codeTabEl = document.getElementById('dtab-code');
+  if (codeTabEl) {
+    if ((cc.files || []).length > 0) {
+      codeTabEl.textContent = `代码变更 (+${cc.total_added || 0} -${cc.total_removed || 0})`;
+    } else if ((cc.notes || []).length > 0) {
+      codeTabEl.textContent = `代码变更 (${cc.notes.length})`;
+    } else {
+      codeTabEl.textContent = '代码变更';
+    }
+  }
+  ['flow', 'code', 'timing', 'links'].forEach(t => {
+    const el = document.getElementById('dtab-' + t);
+    if (el) el.classList.toggle('active', state.drawerTab === t);
+  });
+
+  const body = document.getElementById('drawer-body');
+  const itemLookup = Object.fromEntries((att.items || []).map(it => [it.id, it]));
+
+  if (state.drawerTab === 'flow') {
+    let html = '';
+    const hasCodeFiles = (cc.files || []).length > 0;
+    const hasCodeNotes = (cc.notes || []).some(n => (n.detail || '').trim());
+    const isPromotedAtt = Boolean(DAG.promoted_attempt_id && DAG.promoted_attempt_id === att.id);
+    const promInfo = isPromotedAtt ? (DAG.promoted_info || {}) : null;
+    const oh = ohData();
+    const parentStrat = oh ? (oh.strategy_nodes || []).find(n => (n.candidate_ids || []).includes(att.id)) : null;
+    const vs = att.verification_summary || {};
+    const blkEvs = att.blocked_events || [];
+    if (att.hypothesis || att.summary || att.abandon_reason || att.blocked_reason || blkEvs.length || vs.accuracy_state || hasCodeFiles || promInfo || parentStrat) {
+      const cmpLabel = cc.comparison_label || cc.base_attempt_id;
+      const codeBtn = hasCodeFiles
+        ? `<button type="button" class="code-shortcut" data-switch-tab="code">
+            <span><b>代码变更:</b> ${cc.files.length} 个文件 (<span class="diff-stat-add">+${cc.total_added || 0}</span> / <span class="diff-stat-del">-${cc.total_removed || 0}</span>)${cmpLabel ? ` · 对比 ${esc(cmpLabel)}` : ''}${hasCodeNotes ? ' · 含改动解读' : ''}</span>
+            <span style="color:#93c5fd;font-weight:600">查看代码与 Diff →</span>
+          </button>`
+        : '';
+      const promRow = promInfo
+        ? `<div class="overview-row" style="color:#c4b5fd"><b>协调者晋升依据:</b> ${esc(promInfo.reason || '已晋升')}${promInfo.run_id ? ` <span style="color:var(--muted)">(run: ${esc(promInfo.run_id)})</span>` : ''}</div>`
+        : '';
+      const stratBtn = parentStrat
+        ? `<div class="overview-row"><span class="overview-label">所属策略:</span><button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(parentStrat.id)}">${esc(parentStrat.id)}${parentStrat.mechanism_id ? ' · ' + esc(parentStrat.mechanism_id) : ''} →</button></div>`
+        : '';
+      const accMap = {
+        passed: '✓ 精度已验',
+        failed: '✗ 精度失败',
+        insufficient: '⚠ 精度证据不足',
+        diagnostic: '⚠ 精度仅诊断',
+        blocked: '⏱ 精度阻塞',
+        timeout: '⏱ 精度超时',
+        skipped: '精度已跳过',
+        inconclusive: '⚠ 精度未定',
+        uncollected: '⚠ 精度未录入独立事件',
+        not_run: '精度未测',
+      };
+      const perfMap = {
+        measured_primary: '✓ 主指标已测',
+        measured_unranked: '已测（无排名指标）',
+        diagnostic_only: '⚠ 仅诊断口径 / 证据不足',
+        blocked: '⏱ 复测阻塞 / 超时',
+        failed: '✗ 测速失败',
+        skipped_after_failure: '前置失败 · 跳过测速',
+        not_run: '性能未测',
+      };
+      const compMap = { collected: `编译 ${(att.stats || {}).compile_count || 0} 次`, uncollected: '编译未采集', none: '无编译记录' };
+      const accPillStyle = vs.accuracy_state === 'passed'
+        ? 'color:#34d399;border-color:rgba(16,185,129,.4)'
+        : (vs.accuracy_state === 'failed'
+          ? 'color:#f87171;border-color:rgba(239,68,68,.4)'
+          : (vs.accuracy_state === 'blocked' || vs.accuracy_state === 'timeout'
+            ? 'color:#fdba74;border-color:rgba(249,115,22,.45)'
+            : (['uncollected', 'insufficient', 'diagnostic', 'inconclusive'].includes(vs.accuracy_state)
+              ? 'color:#fbbf24;border-color:rgba(245,158,11,.4)'
+              : '')));
+      const perfPillStyle = vs.perf_state === 'measured_primary'
+        ? 'color:#34d399;border-color:rgba(16,185,129,.4)'
+        : (vs.perf_state === 'failed'
+          ? 'color:#f87171;border-color:rgba(239,68,68,.4)'
+          : (vs.perf_state === 'diagnostic_only'
+            ? 'color:#fde68a;border-color:rgba(245,158,11,.42)'
+            : (vs.perf_state === 'blocked' ? 'color:#fdba74;border-color:rgba(249,115,22,.45)' : '')));
+      const verChips = (vs.accuracy_state || vs.perf_state)
+        ? `<div class="overview-row" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+            <span class="overview-label">证据状态:</span>
+            <span class="pill" style="${accPillStyle}">${esc(accMap[vs.accuracy_state] || vs.accuracy_state || '-')}</span>
+            <span class="pill" style="${perfPillStyle}">${esc(perfMap[vs.perf_state] || vs.perf_state || '-')}</span>
+            ${vs.compile_telemetry_status ? `<span class="pill">${esc(compMap[vs.compile_telemetry_status] || vs.compile_telemetry_status)}</span>` : ''}
+          </div>`
+        : '';
+      const blkRows = (blkEvs.length || att.blocked_reason)
+        ? `<div class="oh-warn-box" style="margin-top:6px">
+            <b>⏱ 阻塞 / 超时记录${vs.blocked_duration_s > 0 ? ` (${esc(fmtDur(vs.blocked_duration_s))})` : ''}:</b>
+            ${att.blocked_reason ? `<div>${esc(att.blocked_reason)}</div>` : ''}
+            ${blkEvs.map(b => `<div style="font-size:11px;margin-top:3px">• [${esc(b.status)}] ${esc(b.title)}${b.duration_s != null ? ` (${esc(fmtDur(b.duration_s))})` : ''}${b.error ? ` — ${esc(b.error)}` : ''}</div>`).join('')}
+          </div>`
+        : '';
+      html += `<div class="section">
+        <div class="section-title">优化概览</div>
+        ${stratBtn}
+        ${verChips}
+        ${att.hypothesis ? `<div class="overview-row"><span class="overview-label">优化思路:</span>${esc(att.hypothesis)}</div>` : ''}
+        ${att.summary ? `<div class="overview-row"><span class="overview-label">实测结果:</span>${esc(att.summary)}</div>` : ''}
+        ${promRow}
+        ${blkRows}
+        ${att.abandon_reason ? `<div class="overview-row" style="color:var(--fail)"><b>放弃原因:</b> ${esc(att.abandon_reason)}</div>` : ''}
+        ${codeBtn}
+      </div>`;
+    }
+    if (oh) {
+      const evHots = ((oh.knowledge || {}).hot || []).filter(h => (h.evidence_candidate_ids || []).includes(att.id));
+      if (evHots.length) {
+        html += `<div class="section">
+          <div class="section-title"><span>以本候选产物为证据的 Hot 知识</span><span>${evHots.length} 条</span></div>
+          ${evHots.map(h => renderHotCardHtml(h, parentStrat ? parentStrat.id : null)).join('')}
+        </div>`;
+      }
+    }
+    if (Array.isArray(att.measurements) && att.measurements.length) {
+      const msrc = att.measurements_source || {};
+      const msrcTxt = msrc.item_id ? ` · ${esc(msrc.item_id)}` : '';
+      const candGroups = oh ? (oh.comparison_groups || []).filter(g => (g.candidates || []).some(c => c.candidate_id === att.id)) : [];
+      const cmpBtns = candGroups.map(g =>
+        `<button type="button" class="oh-chip-btn teal" data-open-matrix-group="${esc(g.group_id)}">同口径矩阵 (${esc(g.group_id)} · ${(g.candidates || []).length} 候选) →</button>`
+      ).join(' ');
+      html += `<div class="section">
+        <div class="section-title"><span>多形状 / 细粒度测量</span><span>${att.measurements.length} 行${msrcTxt}</span></div>
+        ${cmpBtns ? `<div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">${cmpBtns}</div>` : ''}
+        ${renderMeasurementsTable(att.measurements, (DAG.meta || {}).primary_metric)}
+      </div>`;
+    }
+
+    const blocks = att.blocks || [];
+    const blockById = Object.fromEntries(blocks.map(b => [b.id, b]));
+    const childrenByParent = {};
+    for (const blk of blocks) {
+      const pid = blk.parent_block_id;
+      if (pid && blockById[pid]) {
+        if (!childrenByParent[pid]) childrenByParent[pid] = [];
+        childrenByParent[pid].push(blk);
+      }
+    }
+    const topBlocks = blocks.filter(blk => !blk.parent_block_id || !blockById[blk.parent_block_id]);
+
+    function topAncestor(blk) {
+      let cur = blk;
+      const seen = new Set();
+      while (cur && cur.parent_block_id && blockById[cur.parent_block_id] && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        cur = blockById[cur.parent_block_id];
+      }
+      return cur || blk;
+    }
+
+    const groupedIds = new Set();
+    const topBlockByItem = {};
+    for (const blk of blocks) {
+      const topId = topAncestor(blk).id;
+      const ids = new Set(blk.item_ids || []);
+      for (const iter of (blk.iterations || [])) {
+        for (const id of (iter.item_ids || [])) ids.add(id);
+      }
+      for (const br of (blk.branches || [])) {
+        for (const id of (br.item_ids || [])) ids.add(id);
+      }
+      for (const id of ids) {
+        groupedIds.add(id);
+        topBlockByItem[id] = topId;
+      }
+    }
+
+    function summarizeStepGroupLabel(groupItems) {
+      const stages = [];
+      for (const it of (groupItems || [])) {
+        const lbl = String(it.primitive || 'custom');
+        if (stages[stages.length - 1] !== lbl && !stages.includes(lbl)) {
+          stages.push(lbl);
+        }
+      }
+      if (!stages.length) return 'steps';
+      if (stages.length <= 3) return stages.join(' → ');
+      return stages.slice(0, 3).join(' → ') + ' …';
+    }
+
+    function renderStepGroupPill(groupKey, groupItems, label) {
+      const isOpen = Boolean(state.activeSingleRun[groupKey]);
+      const failCount = groupItems.filter(x => ['fail', 'failed', 'error'].includes(String(x.status || '').toLowerCase())).length;
+      const lastResult = [...groupItems].reverse().find(x => x.kind === 'result' && x.status);
+      const itemStatuses = groupItems.map(x => String(x.status || '').toLowerCase()).filter(Boolean);
+      const groupStatus = lastResult
+        ? lastResult.status
+        : (failCount > 0 ? 'failed' : (itemStatuses.length ? itemStatuses[itemStatuses.length - 1] : 'ok'));
+      const lastMetricItem = [...groupItems].reverse().find(x => x.metrics && Object.keys(x.metrics).length);
+      let statusChip = '<span class="pill" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.32)" title="该组命令与操作均执行成功（不代表整体性能结论）">success</span>';
+      if (groupStatus === 'failed') {
+        statusChip = '<span class="status-badge st-failed">failed</span>';
+      } else if (failCount > 0) {
+        statusChip = `<span class="pill" style="color:#fcd34d;border-color:rgba(245,158,11,0.4)">success (${failCount} retries)</span>`;
+      }
+      let hint = `${groupItems.length}步`;
+      if (lastMetricItem) {
+        const [mk, mv] = Object.entries(lastMetricItem.metrics)[0];
+        hint = `${groupItems.length}步 · ${mk}=${fmtVal(mv)}`;
+      }
+      const panel = isOpen
+        ? `<div class="iter-panel"><div class="iter-panel-head"><span>${esc(label)} · ${groupItems.length} 项操作</span><span>点击上方胶囊收起</span></div>${groupItems.map(renderItemCard).join('')}</div>`
+        : '';
+      return `<div style="margin-bottom:8px"><button type="button" class="single-run-pill ${isOpen ? 'active' : ''}" data-single-run="${esc(groupKey)}" title="点击展开/收起步骤详情">
+        <span class="single-run-left"><span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${esc(label)}</span>${statusChip}</span>
+        <span class="single-run-right"><span>${esc(hint)}</span><span class="expand-caret">▾</span></span>
+      </button>${panel}</div>`;
+    }
+
+    function extractSpanCase(it) {
+      if (it.case) return String(it.case);
+      const t = String(it.title || '').trim();
+      const prim = String(it.primitive || '').trim();
+      if (prim) {
+        const parts = t.split(/\s+/);
+        const idx = parts.indexOf(prim);
+        if (idx >= 0 && idx + 1 < parts.length) {
+          const tail = parts.slice(idx + 1).filter(p => !/^\d{4}-\d{2}-\d{2}T/.test(p));
+          if (tail.length) return tail.join(' ');
+        }
+      }
+      return t || it.id || 'span';
+    }
+
+    function renderBatchSpanGroup(groupKey, groupItems) {
+      const isOpen = Boolean(state.activeSingleRun[groupKey]);
+      const prim = groupItems[0].primitive || 'eval_perf';
+      const cs = catStyle(groupItems[0].category);
+      const isRef = groupItems.every(x => x.role === 'reference' || x.role === 'control');
+      const totalDur = groupItems.reduce((s, x) => s + (typeof x.duration_s === 'number' ? x.duration_s : 0), 0);
+      const passCnt = groupItems.filter(x => ['pass', 'passed', 'improved', 'ok'].includes(String(x.status || '').toLowerCase())).length;
+      const failCnt = groupItems.filter(x => ['fail', 'failed', 'error'].includes(String(x.status || '').toLowerCase())).length;
+      const blkCnt = groupItems.filter(x => ['blocked', 'timeout'].includes(String(x.status || '').toLowerCase())).length;
+
+      const byCase = new Map();
+      for (const it of groupItems) {
+        const ck = extractSpanCase(it);
+        if (!byCase.has(ck)) {
+          byCase.set(ck, { caseName: ck, count: 0, passed: 0, failed: 0, blocked: 0, durSum: 0, durCount: 0, lastStatus: '', lastMetrics: null, lastError: '' });
+        }
+        const row = byCase.get(ck);
+        row.count += 1;
+        const sl = String(it.status || 'ok').toLowerCase();
+        row.lastStatus = it.status || 'ok';
+        if (['pass', 'passed', 'improved', 'ok'].includes(sl)) row.passed += 1;
+        else if (['fail', 'failed', 'error'].includes(sl)) row.failed += 1;
+        else if (['blocked', 'timeout'].includes(sl)) row.blocked += 1;
+        if (typeof it.duration_s === 'number' && Number.isFinite(it.duration_s)) {
+          row.durSum += it.duration_s;
+          row.durCount += 1;
+        }
+        if (it.metrics && Object.keys(it.metrics).length) row.lastMetrics = it.metrics;
+        if (it.error) row.lastError = it.error;
+      }
+      const caseRows = Array.from(byCase.values());
+      const refChip = isRef
+        ? '<span class="pill" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,0.4)">对照复测</span>'
+        : '';
+      let statusChip = `<span class="pill" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.32)">${passCnt}/${groupItems.length} passed</span>`;
+      if (failCnt > 0) {
+        statusChip = `<span class="status-badge st-failed">${failCnt} failed · ${passCnt} passed</span>`;
+      } else if (blkCnt > 0) {
+        statusChip = `<span class="status-badge st-timeout">${blkCnt} blocked/timeout</span>`;
+      }
+      const hintParts = [`${caseRows.length} case`];
+      if (totalDur > 0) hintParts.push(fmtDur(totalDur));
+      const hint = hintParts.join(' · ');
+
+      let panel = '';
+      if (isOpen) {
+        const tableRows = caseRows.map(r => {
+          const avgTxt = r.durCount > 0 ? `${fmtDur(r.durSum)}${r.durCount > 1 ? ` (均值 ${fmtDur(r.durSum / r.durCount)})` : ''}` : '-';
+          const metricTxt = r.lastMetrics
+            ? Object.entries(r.lastMetrics).slice(0, 3).map(([k, v]) => `${esc(k)}=${esc(fmtVal(v))}`).join(', ')
+            : (r.lastError ? `<span style="color:#fca5a5">${esc(r.lastError.slice(0, 80))}</span>` : '<span style="color:var(--muted)">-</span>');
+          const stTxt = r.failed > 0 ? `${r.failed} failed` : (r.blocked > 0 ? `${r.blocked} blocked` : `${r.passed}/${r.count} passed`);
+          const stCls = r.failed > 0 ? 'st-failed' : (r.blocked > 0 ? 'st-timeout' : 'st-passed');
+          return `<tr>
+            <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${esc(r.caseName)}</td>
+            <td style="text-align:right">${r.count}</td>
+            <td><span class="status-badge ${stCls}" style="font-size:10px">${esc(stTxt)}</span></td>
+            <td style="text-align:right">${esc(avgTxt)}</td>
+            <td>${metricTxt}</td>
+          </tr>`;
+        }).join('');
+        panel = `<div class="iter-panel">
+          <div class="iter-panel-head"><span>${esc(prim)} 批量执行汇总 · ${groupItems.length} 条 span / ${caseRows.length} 个 case</span><span>点击上方胶囊收起</span></div>
+          <div style="overflow-x:auto;margin-bottom:8px">
+            <table class="meas-table">
+              <thead><tr><th>Case</th><th style="text-align:right">次数</th><th>状态</th><th style="text-align:right">耗时</th><th>指标 / 异常</th></tr></thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+          </div>
+          <details><summary style="cursor:pointer;font-size:11.5px;color:var(--muted)">展开全部 ${groupItems.length} 条原始 span 卡片</summary><div style="margin-top:6px">${groupItems.map(renderItemCard).join('')}</div></details>
+        </div>`;
+      }
+      return `<div style="margin-bottom:8px"><button type="button" class="single-run-pill ${isOpen ? 'active' : ''}" data-single-run="${esc(groupKey)}" title="点击展开/收起按 case 折叠的批量 span 汇总">
+        <span class="single-run-left">
+          <span class="prim-badge" style="background:${cs.bg};color:${cs.color};border:1px solid ${cs.border}">${esc(prim)} ×${groupItems.length}</span>
+          ${refChip}${statusChip}
+        </span>
+        <span class="single-run-right"><span>${esc(hint)}</span><span class="expand-caret">▾</span></span>
+      </button>${panel}</div>`;
+    }
+
+    const renderedBlocks = new Set();
+    let flowHtml = '';
+    const allItems = (att.items || []).filter(it => !it.superseded);
+    const supersededItems = (att.items || []).filter(it => it.superseded);
+    let ungroupedRun = [];
+    let groupIdx = 0;
+
+    function isBatchSpanItem(it) {
+      if (!it || it.kind !== 'result') return false;
+      if (it.case) return true;
+      const prim = String(it.primitive || '').trim();
+      if (!['compile', 'eval_accuracy', 'eval_perf'].includes(prim)) return false;
+      const parts = String(it.title || '').trim().split(/\s+/);
+      const idx = parts.indexOf(prim);
+      return idx >= 0 && idx + 1 < parts.length;
+    }
+
+    function flushUngrouped() {
+      if (!ungroupedRun.length) return;
+      // Split out consecutive runs of >=4 case-bearing result items with the same primitive & role
+      // into folded per-case summary tables; ordinary actions/evidence stay in normal step groups.
+      const segments = [];
+      let curNonBatch = [];
+      let i = 0;
+      while (i < ungroupedRun.length) {
+        if (!isBatchSpanItem(ungroupedRun[i])) {
+          curNonBatch.push(ungroupedRun[i]);
+          i += 1;
+          continue;
+        }
+        const prim = ungroupedRun[i].primitive || 'custom';
+        const isRef = ungroupedRun[i].role === 'reference' || ungroupedRun[i].role === 'control';
+        let j = i + 1;
+        while (
+          j < ungroupedRun.length
+          && isBatchSpanItem(ungroupedRun[j])
+          && (ungroupedRun[j].primitive || 'custom') === prim
+          && (ungroupedRun[j].role === 'reference' || ungroupedRun[j].role === 'control') === isRef
+        ) {
+          j += 1;
+        }
+        if (j - i >= 4) {
+          if (curNonBatch.length) {
+            segments.push({ batch: false, items: curNonBatch });
+            curNonBatch = [];
+          }
+          segments.push({ batch: true, items: ungroupedRun.slice(i, j) });
+        } else {
+          for (let k = i; k < j; k += 1) curNonBatch.push(ungroupedRun[k]);
+        }
+        i = j;
+      }
+      if (curNonBatch.length) segments.push({ batch: false, items: curNonBatch });
+
+      for (const seg of segments) {
+        groupIdx += 1;
+        const gKey = `${att.id}::grp::${groupIdx}`;
+        if (seg.batch) {
+          flowHtml += renderBatchSpanGroup(gKey, seg.items);
+        } else {
+          const label = summarizeStepGroupLabel(seg.items);
+          flowHtml += seg.items.length === 1 ? renderItemCard(seg.items[0]) : renderStepGroupPill(gKey, seg.items, label);
+        }
+      }
+      ungroupedRun = [];
+    }
+
+    for (const it of allItems) {
+      if (groupedIds.has(it.id)) {
+        flushUngrouped();
+        const topId = topBlockByItem[it.id];
+        const blk = blockById[topId];
+        if (blk && !renderedBlocks.has(blk.id)) {
+          renderedBlocks.add(blk.id);
+          flowHtml += renderBlock(blk, itemLookup, childrenByParent);
+        }
+      } else {
+        ungroupedRun.push(it);
+      }
+    }
+    flushUngrouped();
+
+    for (const blk of topBlocks) {
+      if (renderedBlocks.has(blk.id)) continue;
+      renderedBlocks.add(blk.id);
+      flowHtml += renderBlock(blk, itemLookup, childrenByParent);
+    }
+    if (allItems.some(it => it.primitive === 'eval_perf') && !allItems.some(it => it.primitive === 'eval_accuracy')) {
+      flowHtml += '<div class="item-meta">此尝试未关联独立的正确性检查记录。</div>';
+    }
+    const supSection = supersededItems.length
+      ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:11.5px;color:var(--muted)">历史修订记录（已覆盖 ${supersededItems.length} 项）</summary><div style="margin-top:6px">${supersededItems.map(renderItemCard).join('')}</div></details>`
+      : '';
+    html += `<div class="section"><div class="section-title"><span>执行步骤</span><span>${allItems.length} 项</span></div>${flowHtml || '<div style="color:var(--muted)">暂无内部记录</div>'}${supSection}</div>`;
+    body.innerHTML = html;
+  } else if (state.drawerTab === 'code') {
+    const cc = att.code_changes || { files: [], notes: [], total_added: 0, total_removed: 0 };
+    const notes = cc.notes || [];
+    const files = cc.files || [];
+    let noteHtml = '';
+    if (att.hypothesis) {
+      noteHtml += `<div class="code-note-item"><div class="code-note-title">整体优化思路</div><div class="code-note-body">${esc(att.hypothesis)}</div></div>`;
+    }
+    for (const n of notes) {
+      const targetPart = n.target ? ` <code style="font-size:11px;color:var(--muted)">${esc(n.target)}</code>` : '';
+      noteHtml += `<div class="code-note-item">
+        <div class="code-note-title">${esc(n.title || n.item_id)}${targetPart}</div>
+        ${n.detail ? `<div class="code-note-body">${esc(n.detail)}</div>` : '<div class="code-note-body" style="color:var(--muted)">（未填写详细改动解读，建议在 write_kernel 时通过 --detail 补充）</div>'}
+      </div>`;
+    }
+    if (!noteHtml) {
+      noteHtml = '<div style="color:var(--muted);font-size:12px">暂无改动解读。记录代码修改时使用 <code>agent-trace action write_kernel "标题" --target 文件 --detail "对照代码说明改动点与硬件动机"</code> 即可自动呈现。</div>';
+    }
+
+    let filesHtml = '';
+    if (!files.length) {
+      filesHtml = '<div style="color:var(--muted);font-size:12px">该节点未捕获源码快照或 Git Diff。在 <code>write_kernel</code> 时传入源码文件路径（<code>--target</code> 或 <code>--file</code>），工具会自动快照并生成相对父节点的彩色 Diff。</div>';
+    } else {
+      filesHtml = files.map((f, idx) => {
+        const fKey = `${att.id}::${f.path}::${idx}`;
+        const hasDiff = Boolean(f.diff);
+        const hasSrc = Boolean(f.content);
+        const defaultMode = (f.status === 'modified' || f.status === 'git_diff' || (hasDiff && !hasSrc)) ? 'diff' : 'source';
+        const curMode = state.codeFileMode[fKey] || defaultMode;
+        const crossSuffix = (f.cross_path && f.base_path) ? ` (${esc(f.base_path)})` : '';
+        const stBadge = f.status === 'modified' && (f.base_label || f.base_attempt_id)
+          ? `<span class="pill">vs ${esc(f.base_label || f.base_attempt_id)}${crossSuffix}</span>`
+          : (f.status === 'added'
+            ? '<span class="pill" style="color:#86efac;border-color:rgba(16,185,129,0.4)">新增 / 基线源码</span>'
+            : (f.status === 'unchanged'
+              ? `<span class="pill">与 ${esc(f.base_label || f.base_attempt_id || '父节点')}${crossSuffix} 一致</span>`
+              : `<span class="pill">vs ${esc(f.base_label || 'git HEAD')}</span>`));
+        const modeBtns = (hasDiff && hasSrc)
+          ? `<button type="button" class="code-mode-btn ${curMode === 'diff' ? 'active' : ''}" data-code-mode="${esc(fKey)}" data-mode-val="diff">查看 Diff</button>
+             <button type="button" class="code-mode-btn ${curMode === 'source' ? 'active' : ''}" data-code-mode="${esc(fKey)}" data-mode-val="source">完整源码</button>`
+          : '';
+        const snapLink = f.snapshot
+          ? `<a class="artifact-link" href="${esc(artifactHref(f.snapshot))}" target="_blank" rel="noopener">原文件 ↗</a>`
+          : '';
+        const truncNote = (curMode === 'diff' && f.diff_truncated) || (curMode === 'source' && f.content_truncated)
+          ? '<div style="padding:4px 10px;font-size:11px;color:#fbbf24;border-top:1px solid var(--border)">内容较长已内联截断，请点击右上角「原文件 ↗」查看完整内容。</div>'
+          : '';
+        const bodyView = (curMode === 'diff' && (hasDiff || f.status === 'unchanged'))
+          ? renderDiffHtml(f.diff)
+          : renderSourceHtml(f.content);
+        return `<div class="diff-card">
+          <div class="diff-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="diff-path">${esc(f.path)}</span>
+              ${stBadge}
+              <span class="diff-stat-add">+${f.added || 0}</span>
+              <span class="diff-stat-del">-${f.removed || 0}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">${modeBtns}${snapLink}</div>
+          </div>
+          ${bodyView}${truncNote}
+        </div>`;
+      }).join('');
+    }
+    body.innerHTML = `
+      <div class="section"><div class="section-title"><span>优化思路与改动解读</span><span>对照下方代码</span></div>${noteHtml}</div>
+      <div class="section"><div class="section-title"><span>源码与父子差异</span><span>${files.length} 个文件 · +${cc.total_added || 0} / -${cc.total_removed || 0}</span></div>${filesHtml}</div>`;
+  } else if (state.drawerTab === 'timing') {
+    const hasTl = (att.timeline || []).length > 0;
+    const stats = att.stats || {};
+    const measSrc = att.measured_phase_summary != null
+      ? att.measured_phase_summary
+      : Object.fromEntries(Object.entries(att.phase_summary || {}).filter(([k]) => k !== 'unattributed'));
+    const psMeas = Object.entries(measSrc).sort((a, b) => b[1] - a[1]);
+    const unattrVal = stats.unattributed_duration_s != null
+      ? stats.unattributed_duration_s
+      : ((att.phase_summary || {}).unattributed || 0);
+    const wallVal = stats.wall_duration_s || 0;
+    let phaseHtml = '';
+    if (!hasTl) {
+      const estNote = wallVal > 0
+        ? `事件墙钟跨度约 <b>${esc(fmtDur(wallVal))}</b>（仅反映创建到记录结果的墙钟间隔，未采集真实阶段耗时，不计入实测分布）。`
+        : '未采集显式阶段计时（运行时使用 <code>agent-trace run</code> 或 <code>phase start/end</code> / <code>ingest-spans</code>）。';
+      phaseHtml = `<div style="font-size:12px;color:var(--muted);line-height:1.5">该尝试未采集显式阶段计时（时间线为空）。${estNote}</div>`;
+    } else {
+      const measTot = psMeas.reduce((s, [, v]) => s + v, 0) || 1;
+      phaseHtml = psMeas.map(([k, v]) => `
+        <div class="bar-row" title="${esc(k)}">
+          <span style="font-weight:600">${esc(phaseLabel(k))}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${(v / measTot) * 100}%;background:${phaseColor(k)}"></div></div>
+          <span style="text-align:right;font-family:monospace">${fmtDur(v)} (${((v / measTot) * 100).toFixed(0)}%)</span>
+        </div>`).join('');
+      if (unattrVal > 0) {
+        phaseHtml += `<div style="margin-top:6px;font-size:11px;color:var(--muted)">另有阶段间未归类间隔: <b>${esc(fmtDur(unattrVal))}</b>（已与实测阶段分开统计）</div>`;
+      }
+    }
+    const tl = (att.timeline || []).map(sp => `
+      <div class="item-card" style="border-left-color:${sp.color}">
+        <div class="item-top"><span style="font-weight:700" title="${esc(sp.phase)}">${esc(phaseLabel(sp.phase))}</span><div style="display:flex;gap:4px;align-items:center">${sp.open ? '<span class="pill">进行中</span>' : ''}<span class="pill">${fmtDur(sp.duration_s)}</span></div></div>
+        <div class="item-meta">${esc(sp.label)} (${esc(sp.source)})</div>
+      </div>`).join('');
+    body.innerHTML = `
+      <div class="section"><div class="section-title"><span>阶段耗时分布</span><span>${timingCoverage([att])}</span></div>${phaseHtml || '<div style="color:var(--muted)">暂无阶段计时数据</div>'}</div>
+      <div class="section"><div class="section-title">计时时间线</div>${tl || '<div style="color:var(--muted)">暂无时间线事件</div>'}</div>`;
+  } else if (state.drawerTab === 'links') {
+    const allMerged = mergeParallelEdges(DAG.edges || []);
+    const incoming = allMerged.filter(e => e.target === att.id);
+    const outgoing = allMerged.filter(e => e.source === att.id);
+    const fmtEdge = (e, dir) => {
+      const other = dir === 'in' ? e.source : e.target;
+      const otherAtt = (DAG.attempts || []).find(a => a.id === other);
+      const inheritTag = e.inherited ? '代码已继承' : '仅思路参考';
+      return `<div class="item-card" style="border-left-color:${e.color};cursor:pointer" data-attempt-id="${esc(other)}">
+        <div class="item-top"><b>${esc(other)}: ${esc(otherAtt ? otherAtt.title : '')}</b><div style="display:flex;gap:4px"><span class="pill">${esc(inheritTag)}</span><span class="pill">${esc(e.label || e.type)}</span></div></div>
+        ${e.reason ? `<div class="item-meta">${esc(e.reason)}</div>` : ''}
+      </div>`;
+    };
+    body.innerHTML = `
+      <div class="section"><div class="section-title">上游来源 (${incoming.length})</div>${incoming.map(e => fmtEdge(e, 'in')).join('') || '<div style="color:var(--muted)">独立尝试（无上游依赖）</div>'}</div>
+      <div class="section"><div class="section-title">促成的后续尝试 (${outgoing.length})</div>${outgoing.map(e => fmtEdge(e, 'out')).join('') || '<div style="color:var(--muted)">暂无后续衍生</div>'}</div>`;
+  }
+}
+
+function blockHasRecords(blk, childrenByParent, visited) {
+  if (!blk) return false;
+  const seen = visited || new Set();
+  if (seen.has(blk.id)) return false;
+  seen.add(blk.id);
+  if ((blk.item_ids || []).length) return true;
+  for (const iter of (blk.iterations || [])) {
+    if ((iter.item_ids || []).length) return true;
+  }
+  for (const br of (blk.branches || [])) {
+    if ((br.item_ids || []).length) return true;
+  }
+  const childMap = childrenByParent || {};
+  return (childMap[blk.id] || []).some(child => blockHasRecords(child, childMap, seen));
+}
+
+function renderBlock(blk, itemLookup, childrenByParent, visited) {
+  if (!blk) return '';
+  const seen = visited || new Set();
+  if (seen.has(blk.id)) return '';
+  seen.add(blk.id);
+  const childMap = childrenByParent || {};
+  const childBlocks = (childMap[blk.id] || []).filter(c => !seen.has(c.id));
+  const rawKind = String(blk.kind || 'loop').toLowerCase();
+  const styleKind = rawKind === 'tree' ? 'tree' : (rawKind === 'loop' ? 'loop' : 'custom');
+  const autoTag = blk.auto_grouped
+    ? '<span class="pill" title="连续的修改/编译/验证步骤已自动按轮次折叠">自动折叠</span>'
+    : '';
+  let inner = '';
+  if (rawKind === 'loop' && blk.iterations && blk.iterations.length) {
+    const total = blk.iterations.length;
+    const activeIter = state.activeLoopIter[blk.id] != null ? Number(state.activeLoopIter[blk.id]) : null;
+    const strip = blk.iterations.map((it, idx) => {
+      const itItems = (it.item_ids || []).map(id => itemLookup[id]).filter(Boolean);
+      const failCount = itItems.filter(x => ['fail', 'failed', 'error'].includes(String(x.status || '').toLowerCase())).length;
+      const lastMetricItem = [...itItems].reverse().find(x => x.metrics && Object.keys(x.metrics).length);
+      let hint = `${itItems.length}步`;
+      if (it.status === 'failed') {
+        hint = `${itItems.length}步 · 点击查看失败`;
+      } else if (failCount > 0) {
+        hint = `${itItems.length}步 · 含${failCount}次失败重试`;
+      } else if (lastMetricItem) {
+        const [mk, mv] = Object.entries(lastMetricItem.metrics)[0];
+        hint = `${itItems.length}步 · ${mk}=${fmtVal(mv)}`;
+      }
+      const isAct = activeIter === Number(it.iteration) ? 'active' : '';
+      const iterBadge = it.status === 'failed'
+        ? '<span class="status-badge st-failed">failed</span>'
+        : (it.status === 'passed' || it.status === 'ok'
+            ? '<span class="pill" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.32)">success</span>'
+            : `<span class="status-badge ${statusClass(it.status)}">${esc(it.status)}</span>`);
+      return `<button type="button" class="iter-pill ${isAct}" data-loop-block="${esc(blk.id)}" data-loop-iter="${esc(it.iteration)}" title="点击展开/收起第 ${esc(it.iteration)} 轮详情">
+        <span>R${esc(it.iteration)}</span>
+        ${iterBadge}
+        <span class="iter-hint">${esc(hint)}</span>
+        <span class="expand-caret">▾</span>
+      </button>` + (idx < total - 1 ? '<span class="iter-arrow">→</span>' : '');
+    }).join('');
+    let panel = '';
+    if (activeIter != null) {
+      const chosen = blk.iterations.find(it => Number(it.iteration) === activeIter);
+      if (chosen) {
+        const cards = (chosen.item_ids || []).map(id => itemLookup[id]).filter(Boolean).map(renderItemCard).join('');
+        panel = `<div class="iter-panel">
+          <div class="iter-panel-head"><span>第 ${esc(chosen.iteration)} 轮 · ${(chosen.item_ids || []).length} 项操作</span><span>再次点击 R${esc(chosen.iteration)} 收起</span></div>
+          ${cards || '<div style="color:var(--muted)">该轮暂无记录</div>'}
+        </div>`;
+      }
+    }
+    inner = `<div class="iter-strip">${strip}</div>${panel}`;
+  } else if (rawKind === 'tree' && blk.branches && blk.branches.length) {
+    const branches = blk.branches;
+    const activeName = state.activeTreeBranch[blk.id] || null;
+    const tabBtns = branches.map(br => {
+      const brItems = (br.item_ids || []).map(id => itemLookup[id]).filter(Boolean);
+      const firstMetricEntry = brItems.flatMap(it => Object.entries(it.metrics || {}))[0];
+      const metricTag = firstMetricEntry
+        ? `<span class="br-metric">${esc(firstMetricEntry[0])}=${esc(fmtVal(firstMetricEntry[1]))}</span>`
+        : '';
+      const isAct = br.branch === activeName ? 'active' : '';
+      return `<button type="button" class="branch-tab ${isAct}" data-tree-block="${esc(blk.id)}" data-tree-branch="${esc(br.branch)}" title="点击展开/收起分支详情">
+        <span>${esc(br.branch)}</span>
+        <span class="status-badge ${statusClass(br.status)}">${esc(br.status)}</span>
+        ${metricTag}
+        <span class="expand-caret">▾</span>
+      </button>`;
+    }).join('');
+    let panel = '';
+    if (activeName) {
+      const activeBr = branches.find(b => b.branch === activeName);
+      if (activeBr) {
+        const activeCards = (activeBr.item_ids || []).map(id => itemLookup[id]).filter(Boolean).map(renderItemCard).join('');
+        panel = `<div class="branch-panel">${activeCards || '<div style="color:var(--muted)">该分支暂无记录</div>'}</div>`;
+      }
+    }
+    inner = `<div class="branch-tabs">${tabBtns}</div>${panel}`;
+  } else {
+    const flatItems = (blk.item_ids || []).map(id => itemLookup[id]).filter(Boolean);
+    if (flatItems.length) {
+      const fKey = `blk::${blk.id}`;
+      const isOpen = Boolean(state.activeSingleRun[fKey]);
+      const panel = isOpen
+        ? `<div class="iter-panel"><div class="iter-panel-head"><span>${esc(blk.title)} · ${flatItems.length} 项操作</span><span>点击上方胶囊收起</span></div>${flatItems.map(renderItemCard).join('')}</div>`
+        : '';
+      inner = `<button type="button" class="single-run-pill ${isOpen ? 'active' : ''}" data-single-run="${esc(fKey)}" title="点击展开/收起详情">
+        <span class="single-run-left"><span>${flatItems.length} 项操作</span></span>
+        <span class="single-run-right"><span class="expand-caret">▾</span></span>
+      </button>${panel}`;
+    } else {
+      inner = '';
+    }
+  }
+  if (!blockHasRecords(blk, childMap, new Set())) {
+    inner = '<div style="color:var(--muted);padding:4px 0">暂无记录</div>';
+  }
+  if (childBlocks.length) {
+    inner += childBlocks.map(child => renderBlock(child, itemLookup, childMap, seen)).join('');
+  }
+  return `<div class="block-box ${styleKind}" data-block-id="${esc(blk.id)}">
+    <div class="block-head">
+      <div><span class="block-kind ${styleKind}">${esc(blk.kind)}</span> <b style="margin-left:4px;color:var(--text-bright)">${esc(blk.title)}</b></div>
+      ${autoTag}
+    </div>
+    ${blk.summary ? `<div class="item-meta" style="margin-bottom:5px">${esc(blk.summary)}</div>` : ''}
+    ${inner}
+  </div>`;
+}
+

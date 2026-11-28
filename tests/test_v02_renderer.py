@@ -235,3 +235,65 @@ def test_timeline_nle_playhead_trackpad_zoom_and_clean_styling():
     assert "closest('.tl-bar, .tl-break-band, .tl-break-head')" in html_text
     assert "data-tl-break-mid=" in html_text
     assert "已省略空闲时段" in html_text
+
+
+def test_viewer_assets_one_pass_substitution_atomic_write_and_js_syntax(tmp_path: Path):
+    import shutil
+    import subprocess
+    from importlib import resources
+    from agent_tracing.renderer import JS_ASSETS, VIEWER_ASSETS_SIG, write_html_atomic
+
+    assert isinstance(VIEWER_ASSETS_SIG, str) and len(VIEWER_ASSETS_SIG) == 12
+    assert len(JS_ASSETS) >= 8
+
+    dag = {
+        "meta": {"title": "Placeholder __DAG_JSON__ __APP_JS__ <!-- </script>", "trace_id": "onepass"},
+        "attempts": [
+            {
+                "id": "A1",
+                "title": "__LIVE_API__ __STYLES__ __TITLE__",
+                "status": "passed",
+                "actor": "main",
+                "metrics": {"bad_nan": float("nan"), "bad_inf": float("inf")},
+                "items": [],
+                "blocks": [],
+            }
+        ],
+        "edges": [],
+    }
+    html_text = render_html(dag, live_api="/api/__DAG_JSON__")
+    embedded = _embedded_dag(html_text)
+    assert embedded["meta"]["title"] == "Placeholder __DAG_JSON__ __APP_JS__ <!-- </script>"
+    assert embedded["attempts"][0]["title"] == "__LIVE_API__ __STYLES__ __TITLE__"
+    assert embedded["attempts"][0]["metrics"] == {"bad_nan": None, "bad_inf": None}
+    assert "const LIVE_API = \"/api/__DAG_JSON__\";" in html_text
+
+    out_path = tmp_path / "nested" / "index.html"
+    write_html_atomic(out_path, html_text)
+    assert out_path.read_text(encoding="utf-8") == html_text
+    assert list(out_path.parent.iterdir()) == [out_path]
+    # Preserve explicit file permissions and follow symlink destinations.
+    import os, stat
+    os.chmod(out_path, 0o644)
+    write_html_atomic(out_path, html_text)
+    assert stat.S_IMODE(out_path.stat().st_mode) == 0o644
+    link_path = tmp_path / "published.html"
+    link_path.symlink_to(out_path)
+    write_html_atomic(link_path, html_text + "\n")
+    assert link_path.is_symlink()
+    assert out_path.read_text(encoding="utf-8") == html_text + "\n"
+
+    if shutil.which("node"):
+        js_dir = resources.files("agent_tracing.viewer").joinpath("assets/js")
+        for idx, name in enumerate(JS_ASSETS):
+            mod_file = tmp_path / f"mod_{idx}_{name}"
+            mod_file.write_text(js_dir.joinpath(name).read_text(encoding="utf-8"), encoding="utf-8")
+            proc = subprocess.run(["node", "--check", str(mod_file)], capture_output=True, text=True)
+            assert proc.returncode == 0, f"{name}: {proc.stderr}"
+        m = re.search(r"<script>(.*)</script>", html_text, re.S)
+        assert m is not None
+        assembled = tmp_path / "assembled.js"
+        assembled.write_text(m.group(1), encoding="utf-8")
+        proc = subprocess.run(["node", "--check", str(assembled)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+

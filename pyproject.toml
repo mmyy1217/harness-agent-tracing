@@ -21,6 +21,9 @@ agent-trace = "agent_tracing.cli:main"
 [tool.setuptools.packages.find]
 include = ["agent_tracing*"]
 
+[tool.setuptools.package-data]
+"agent_tracing.viewer" = ["assets/*.html", "assets/*.css", "assets/js/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

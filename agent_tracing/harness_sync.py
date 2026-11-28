@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .checker import load_render_state, record_render_state
 from .graph import build_dag
-from .renderer import render_html
+from .renderer import VIEWER_ASSETS_SIG, render_html, write_html_atomic
 from .store import TraceStore, atomic_write_json, sha256_file, utc_now
 
 
@@ -2710,7 +2710,10 @@ def _sync_harness_project_locked(
     viewer_resolved = str(viewer_path.resolve())
     prev_sync = _read_sync_state(trace_store)
     rstate = load_render_state(trace_store)
-    current_meta_sig = f"{dag.get('meta', {}).get('primary_metric')}|{dag.get('meta', {}).get('target')}|{oh_content_sig}"
+    current_meta_sig = (
+        f"{dag.get('meta', {}).get('primary_metric')}|{dag.get('meta', {}).get('target')}"
+        f"|{oh_content_sig}|{VIEWER_ASSETS_SIG}"
+    )
 
     watermark_changed = (
         prev_sync is None
@@ -2732,8 +2735,7 @@ def _sync_harness_project_locked(
     rendered = False
     if render and (added_events > 0 or watermark_changed or meta_updated or render_stale):
         html = render_html(dag)
-        viewer_path.parent.mkdir(parents=True, exist_ok=True)
-        viewer_path.write_text(html, encoding="utf-8")
+        write_html_atomic(viewer_path, html)
         record_render_state(trace_store, viewer_path, dag)
         rendered = True
 

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>__TITLE__ — Agent Tracing</title>
+<style>
+__STYLES__</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1 id="trace-title">Agent Tracing</h1>
+    <span class="pill" id="meta-target"></span>
+    <span class="pill" id="meta-counts"></span>
+    <span class="pill" id="meta-tokens" style="display:none"></span>
+    <span class="pill best" id="meta-best" style="display:none"></span>
+  </div>
+  <div class="toolbar">
+    <div class="tabs">
+      <button id="tab-dag" class="active" onclick="switchView('dag')">全局 DAG</button>
+      <button id="tab-timeline" onclick="switchView('timeline')">时间线</button>
+      <button id="tab-prof" onclick="switchView('profiling')">阶段耗时汇总</button>
+      <button id="tab-matrix" onclick="switchView('matrix')" style="display:none">同口径对照</button>
+    </div>
+    <div id="dag-mode-tabs" class="tabs" style="display:none">
+      <button id="dmode-candidate" class="active" onclick="switchDagMode('candidate')">候选谱系</button>
+      <button id="dmode-strategy" onclick="switchDagMode('strategy')">策略树</button>
+    </div>
+    <button id="btn-best" onclick="toggleBestPath()">高亮最优路径</button>
+    <button id="btn-ref-edges" class="active" onclick="toggleRefEdges()">显示思路参考边</button>
+    <select id="actor-filter" onchange="renderAll(); fitToView();" style="display:none"></select>
+    <button id="fold-leaves" onclick="toggleLeaves()"></button>
+    <button onclick="fitToView()">适应画布</button>
+    <button id="btn-live" onclick="toggleLive()" style="display:none">实时刷新: 开</button>
+  </div>
+</header>
+<div id="oh-bar" class="oh-bar" style="display:none"></div>
+
+<div class="main">
+  <div id="dag-viewport" class="viewport">
+    <div id="canvas-stage" class="canvas-stage">
+      <svg id="edges-layer" class="edges-layer"></svg>
+      <div id="nodes-layer"></div>
+    </div>
+    <div id="dag-legend" class="legend">
+      <div class="legend-item"><span class="legend-line" style="background:#3b82f6"></span>code_from（实线=代码继承）</div>
+      <div class="legend-item"><span class="legend-line" style="background:#10b981"></span>absorbed（实线=融合优化）</div>
+      <div class="legend-item"><span class="legend-line dashed-blue"></span>motivated_by（虚线=仅思路参考）</div>
+      <div class="legend-item"><span class="legend-line dashed-red"></span>pivoted_from（虚线=失败转向）</div>
+      <div class="legend-item">滚轮定点缩放 · 拖拽移动 · 双击聚焦</div>
+    </div>
+    <div class="zoom-hud">
+      <button onclick="zoomBy(0.85)" title="缩小 (-)">−</button>
+      <button id="zoom-pct" class="zoom-pct" onclick="resetZoom()" title="重置为 100%">100%</button>
+      <button onclick="zoomBy(1.18)" title="放大 (+)">+</button>
+      <button onclick="fitToView()" title="适应画布 (0)">⊡</button>
+    </div>
+  </div>
+
+  <div id="timeline-view" class="timeline-view hidden"></div>
+  <div id="profiling-view" class="profiling-view hidden"></div>
+  <div id="matrix-view" class="matrix-view hidden"></div>
+
+  <div id="drawer-resizer" class="drawer-resizer hidden" title="拖动调整边栏宽度"></div>
+  <aside id="detail-drawer" class="drawer hidden">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title-row">
+          <h2 id="drawer-title">Attempt</h2>
+          <span id="drawer-status" class="status-badge"></span>
+        </div>
+        <div id="drawer-sub" style="font-size:11px;color:var(--muted)"></div>
+      </div>
+      <button onclick="closeDrawer()" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="drawer-tabs">
+      <button id="dtab-flow" class="active" onclick="switchDrawerTab('flow')">执行流</button>
+      <button id="dtab-code" onclick="switchDrawerTab('code')">代码变更</button>
+      <button id="dtab-timing" onclick="switchDrawerTab('timing')">耗时分布</button>
+      <button id="dtab-links" onclick="switchDrawerTab('links')">因果血缘</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+</div>
+
+<div id="edge-tooltip" class="edge-tooltip"></div>
+
+<script>
+let DAG = __DAG_JSON__;
+const LIVE_API = __LIVE_API__;
+
+__APP_JS__</script>
+</body>
+</html>
