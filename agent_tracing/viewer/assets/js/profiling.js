@@ -83,10 +83,51 @@ function renderProfiling() {
     </div>`;
   }
 
+  const harnessTl = harnessTimelineData();
+  let harnessSection = '';
+  if (harnessTl && harnessTl.summary) {
+    const sm = harnessTl.summary;
+    const stageEntries = Object.entries(sm.by_stage_s || {});
+    const cumDenom = Number(sm.cumulative_run_s || 0) || 1;
+    const stageBars = stageEntries.map(([st, v]) => `
+      <div class="bar-row" title="${esc(st)}">
+        <span style="font-weight:600">${esc(st)}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${(v / cumDenom) * 100}%;background:${phaseColor(st === 'analysis' ? 'analysis' : (st === 'develop' ? 'edit' : 'preflight'))}"></div></div>
+        <span style="text-align:right;font-family:monospace">${fmtDur(v)} (${((v / cumDenom) * 100).toFixed(1)}%)</span>
+      </div>`).join('');
+    const rs = sm.reservation_summary || {};
+    const recS = sm.receipt_summary || {};
+    const poolRows = (rs.by_pool || []).map(p => {
+      const ocTxt = Object.entries(p.by_outcome || {}).map(([k, cnt]) => `${jobOutcomeMeta(k).label}:${cnt}`).join(' · ');
+      return `<div class="item-meta" style="margin-top:4px">
+        <b>${esc(p.pool)}</b>${p.unit ? ` (${esc(p.unit)})` : ''}:
+        预留 ${p.reservations} 次 (已计时 ${fmtDur(p.total_reservation_s || 0)}, used=${esc(p.used_total || 0)}) ·
+        作业 ${p.jobs} 次 (累计 ${fmtDur(p.total_job_s || 0)})${ocTxt ? ' · ' + esc(ocTxt) : ''}
+      </div>`;
+    }).join('');
+    harnessSection = `
+    <div class="section" style="margin-bottom:16px">
+      <div class="section-title">
+        <span>Operator Harness 调度与控制面耗时汇总</span>
+        <span>${sm.timed_run_count || 0}/${sm.run_count || 0} runs 已计时${sm.open_run_count ? ' · ' + sm.open_run_count + ' 进行中' : ''}</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <span class="pill" title="最早准入到最晚结束的总墙钟跨度">总墙钟跨度: ${fmtDur(sm.wall_clock_span_s || 0)}</span>
+        <span class="pill" title="合并并行重叠区间后的活跃时间并集">活跃墙钟(去重): ${fmtDur(sm.active_wall_union_s || 0)}</span>
+        <span class="pill" title="各已计时 Run 时长直接相加（阶段占比分母）">累加 Run 时长: ${fmtDur(sm.cumulative_run_s || 0)}</span>
+        <span class="pill" title="独立分母：按每个控制预留 reserve→settle 计一次">控制预留: ${rs.count || 0} 次 / ${fmtDur(rs.total_s || 0)} (作业 ${rs.job_count || 0} 次 / ${fmtDur(rs.total_job_s || 0)})</span>
+        <span class="pill" title="独立分母：去重后的验证进程回执耗时">验证回执: ${recS.count || 0} 条 / ${fmtDur(recS.total_s || 0)}</span>
+      </div>
+      ${stageBars || '<div class="empty-state">暂无已完成计时的 Run</div>'}
+      ${poolRows ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><div style="font-size:11.5px;font-weight:600;color:var(--muted)">按资源池 (Pool) 控制面预留与作业明细（独立口径，不混入阶段占比）</div>${poolRows}</div>` : ''}
+    </div>`;
+  }
+
   el.innerHTML = `
+    ${harnessSection}
     ${tokenSection}
     <div class="section" style="margin-bottom:16px">
-      <div class="section-title"><span>全局实测阶段耗时分布</span><span>${timingCoverage(DAG.attempts || [])}</span></div>
+      <div class="section-title"><span>全局实测阶段耗时分布（验证回执 / 显式计时）</span><span>${timingCoverage(DAG.attempts || [])}</span></div>
       ${globalBars || '<div class="empty-state">暂无显式阶段计时数据</div>'}
       ${unattrFoot}
     </div>

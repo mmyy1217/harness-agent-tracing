@@ -61,10 +61,12 @@ from .harness.contracts import (
     _strip_volatile_timestamps,
     _verify_ref,
     decode_execution_receipts,
+    load_job_observations,
     parse_harness_markdown,
     summarize_receipt_timing,
 )
 from .harness.projections import build_comparison_groups
+from .harness.timeline import extract_harness_timeline
 from .renderer import VIEWER_ASSETS_SIG, render_html, write_html_atomic
 from .store import TraceStore, atomic_write_json, sha256_file, utc_now
 
@@ -495,8 +497,16 @@ def _sync_harness_project_locked(
     cand_manifest_sha: Dict[str, str] = {}
     verified_cand_evidence_paths: Dict[str, str] = {}
     cand_source_sha: Dict[str, str] = {}
+    cand_producers: Dict[str, List[str]] = {}
+    run_records: Dict[str, Dict[str, Any]] = {}
+    decoded_receipts_by_run: Dict[str, List[Dict[str, Any]]] = {}
     standalone_runs: List[Dict[str, Any]] = []
     standalone_runs_by_node: Dict[str, List[str]] = {}
+    sched_items = (
+        (tree.get("scheduling") or {}).get("items")
+        if isinstance(tree.get("scheduling"), dict) and isinstance((tree.get("scheduling") or {}).get("items"), dict)
+        else {}
+    )
     sync_checked_at = utc_now()
     knowledge_warnings: List[Dict[str, Any]] = []
     comparison_group_order: List[str] = []
@@ -522,6 +532,9 @@ def _sync_harness_project_locked(
             )
             if cand_fields.get("source_sha256") and str(cand_fields["source_sha256"]).lower() not in {"not_applicable", "none"}:
                 cand_source_sha[cand_id] = str(cand_fields["source_sha256"]).strip()
+            prod_run = str(cand_fields.get("producer_run") or "").strip()
+            if prod_run and prod_run.lower() not in {"not_applicable", "none"}:
+                cand_producers.setdefault(prod_run, []).append(cand_id)
 
             node_id = str(cinfo.get("search_node_id") or "")
             node_info = nodes.get(node_id) or {}
@@ -652,7 +665,7 @@ def _sync_harness_project_locked(
                 existing_ids.add(src_ev_id)
 
         # 2. Sync execution runs in upstream acceptance/closure order (accepted validations, closed failures, analysis)
-        for run_id, run in ordered_runs:
+        for run_idx, (run_id, run) in enumerate(ordered_runs):
             raw_legacy = run.get("legacy", False)
             _require(isinstance(raw_legacy, bool), f"run {run_id} legacy field must be a boolean, got {raw_legacy!r}")
             is_legacy_run = raw_legacy is True
@@ -663,7 +676,13 @@ def _sync_harness_project_locked(
             _check_doc_identity(task_fields, project_id, run_id, is_legacy_run, f"run {run_id} TASK")
 
             stage = str(run.get("stage") or task_fields.get("node") or "develop")
-            operation = str(task_fields.get("operation") or "")
+            queue_item_id = run.get("queue_item_id") or task_fields.get("queue_item_id")
+            sched_item = sched_items.get(queue_item_id) if isinstance(queue_item_id, str) else None
+            operation = str(
+                task_fields.get("operation")
+                or (sched_item.get("operation") if isinstance(sched_item, dict) else "")
+                or ""
+            )
             run_node_id = str(run.get("search_node_id") or task_fields.get("search_node_id") or "")
             raw_in_cand = run.get("candidate_id")
             if raw_in_cand is not None and str(raw_in_cand).strip() != "":
@@ -727,6 +746,21 @@ def _sync_harness_project_locked(
                     }
                 )
                 standalone_runs_by_node.setdefault(run_node_id, []).append(run_id)
+                run_records[run_id] = {
+                    "order_idx": run_idx,
+                    "search_node_id": run_node_id,
+                    "stage": stage,
+                    "operation": operation,
+                    "lifecycle_status": "closed",
+                    "disposition": disp,
+                    "queue_item_id": queue_item_id if isinstance(queue_item_id, str) else None,
+                    "batch_id": run.get("batch_id"),
+                    "input_candidate_id": input_cand_id,
+                    "evaluated_candidate_id": None,
+                    "summary": cl_reason,
+                    "task_path": task_ref["path"],
+                    "result_path": None,
+                }
                 continue
 
             # Unsettled (in-flight) runs: expose strictly as in_flight under their strategy node without fabricating results.
@@ -750,6 +784,21 @@ def _sync_harness_project_locked(
                     }
                 )
                 standalone_runs_by_node.setdefault(run_node_id, []).append(run_id)
+                run_records[run_id] = {
+                    "order_idx": run_idx,
+                    "search_node_id": run_node_id,
+                    "stage": stage,
+                    "operation": operation,
+                    "lifecycle_status": "in_flight",
+                    "disposition": None,
+                    "queue_item_id": queue_item_id if isinstance(queue_item_id, str) else None,
+                    "batch_id": run.get("batch_id"),
+                    "input_candidate_id": input_cand_id,
+                    "evaluated_candidate_id": None,
+                    "summary": f"进行中的 {stage} 任务（尚未接收或关闭）",
+                    "task_path": task_ref["path"],
+                    "result_path": None,
+                }
                 continue
             res_path = _verify_ref(workspace_root, resolved_project_dir, result_ref, f"run {run_id} result")
             res_fields, res_body = parse_harness_markdown(res_path.read_text(encoding="utf-8"))
@@ -899,7 +948,23 @@ def _sync_harness_project_locked(
                     run_id=run_id,
                     candidate_id=target_cand,
                 )
+                decoded_receipts_by_run[run_id] = decoded_receipts
                 dur_s, rec_start, rec_end = summarize_receipt_timing(decoded_receipts)
+                run_records[run_id] = {
+                    "order_idx": run_idx,
+                    "search_node_id": run_node_id,
+                    "stage": stage,
+                    "operation": operation,
+                    "lifecycle_status": "accepted",
+                    "disposition": None,
+                    "queue_item_id": queue_item_id if isinstance(queue_item_id, str) else None,
+                    "batch_id": run.get("batch_id"),
+                    "input_candidate_id": input_cand_id,
+                    "evaluated_candidate_id": target_cand,
+                    "summary": res_prose or f"Accepted {stage} run {run_id}",
+                    "task_path": task_ref["path"],
+                    "result_path": result_ref["path"],
+                }
 
                 # Parse per-case accuracy and performance reports with strict schema, metric & coverage checks
                 acc_case_summaries: List[str] = []
@@ -1415,6 +1480,21 @@ def _sync_harness_project_locked(
                     }
                 )
                 standalone_runs_by_node.setdefault(run_node_id, []).append(run_id)
+                run_records[run_id] = {
+                    "order_idx": run_idx,
+                    "search_node_id": run_node_id,
+                    "stage": stage,
+                    "operation": operation,
+                    "lifecycle_status": "accepted",
+                    "disposition": None,
+                    "queue_item_id": queue_item_id if isinstance(queue_item_id, str) else None,
+                    "batch_id": run.get("batch_id"),
+                    "input_candidate_id": input_cand_id,
+                    "evaluated_candidate_id": None,
+                    "summary": res_prose or f"Accepted {stage} run {run_id}",
+                    "task_path": task_ref["path"],
+                    "result_path": result_ref["path"],
+                }
 
         # 3. Sync hot knowledge & cooled knowledge inputs with exact strategy attribution
         #    (NEVER guess a candidate from `cands_by_node[nid][-1]`; preserve last verified content on post-sync drift).
@@ -1891,6 +1971,26 @@ def _sync_harness_project_locked(
         tree_best=tree_best,
     )
 
+    verified_observations, obs_warnings = load_job_observations(
+        workspace_root,
+        resolved_project_dir,
+        project_id,
+        tree,
+        sync_checked_at,
+    )
+    execution_timeline, tl_warnings = extract_harness_timeline(
+        project_id=project_id,
+        tree=tree,
+        run_records=run_records,
+        cand_producers=cand_producers,
+        decoded_receipts_by_run=decoded_receipts_by_run,
+        verified_observations=verified_observations,
+        checked_at=sync_checked_at,
+    )
+    if obs_warnings or tl_warnings:
+        knowledge_warnings.extend(obs_warnings)
+        knowledge_warnings.extend(tl_warnings)
+
     operator_harness_view: Dict[str, Any] = {
         "schema": "agent-tracing/operator-harness-view@1",
         "project": {
@@ -1917,6 +2017,7 @@ def _sync_harness_project_locked(
             "warnings": knowledge_warnings,
         },
         "comparison_groups": comparison_groups_out,
+        "execution_timeline": execution_timeline,
     }
     oh_content_sig = _short_digest(
         json.dumps(_strip_volatile_timestamps(operator_harness_view), sort_keys=True, ensure_ascii=False)

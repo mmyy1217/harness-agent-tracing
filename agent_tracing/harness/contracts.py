@@ -677,6 +677,108 @@ def _index_cooled_directory(
     return result
 
 
+def load_job_observations(
+    workspace_root: Path,
+    project_dir: Path,
+    project_id: str,
+    tree: Dict[str, Any],
+    checked_at: str,
+) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+    """Load and verify optional `job-observation@1` files referenced by `tree.control.jobs`.
+
+    Historical observation corruption or missing files never fail sync; anomalies are
+    returned as non-fatal warnings and omitted from verified diagnostic summaries.
+    """
+    ctrl = tree.get("control")
+    if not isinstance(ctrl, dict):
+        return {}, []
+    jobs = ctrl.get("jobs")
+    if not isinstance(jobs, dict):
+        return {}, []
+    reservations = ctrl.get("reservations") if isinstance(ctrl.get("reservations"), dict) else {}
+
+    verified: Dict[str, Dict[str, Any]] = {}
+    warnings: List[Dict[str, Any]] = []
+    for job_id in sorted(jobs.keys()):
+        jinfo = jobs.get(job_id)
+        if not isinstance(jinfo, dict):
+            continue
+        ev_ref = jinfo.get("evidence")
+        if not isinstance(ev_ref, dict):
+            continue
+        ev_path_str = str(ev_ref.get("path") or "")
+        res_id = str(jinfo.get("reservation_id") or "")
+        linked_res = reservations.get(res_id) if (res_id and isinstance(reservations.get(res_id), dict)) else {}
+        expected_run = str(jinfo.get("run_id") or linked_res.get("run_id") or "")
+        expected_status = str(jinfo.get("status") or "")
+        try:
+            _require(bool(expected_run), f"control job {job_id} has no resolvable run_id ownership")
+            obs_path = _verify_ref(workspace_root, project_dir, ev_ref, f"control job {job_id} observation")
+            obs_data = _read_json(obs_path, f"control job {job_id} observation")
+            _require(isinstance(obs_data, dict), f"control job {job_id} observation must be a JSON object")
+            _require(
+                obs_data.get("schema") == "operator-harness/job-observation@1",
+                f"control job {job_id} unsupported observation schema: {obs_data.get('schema')!r}",
+            )
+            _require(
+                obs_data.get("project_id") == project_id,
+                f"control job {job_id} observation project_id mismatch",
+            )
+            _require(
+                obs_data.get("run_id") == expected_run,
+                f"control job {job_id} observation run_id mismatch",
+            )
+            _require(
+                obs_data.get("request_id") == job_id,
+                f"control job {job_id} observation request_id mismatch",
+            )
+            if expected_status:
+                _require(
+                    obs_data.get("status") == expected_status,
+                    f"control job {job_id} observation status mismatch",
+                )
+        except (HarnessContractError, OSError, ValueError) as exc:
+            kind = "job_observation_missing" if "missing referenced file" in str(exc) else "job_observation_invalid"
+            warnings.append(
+                {
+                    "severity": "warning",
+                    "kind": kind,
+                    "target": ev_path_str or f"job:{job_id}",
+                    "job_id": job_id,
+                    "run_id": expected_run or None,
+                    "message": f"控制作业 {job_id} 观测文件校验异常（时间线仍保留账本时间戳）: {exc}",
+                    "checked_at": checked_at,
+                }
+            )
+            continue
+
+        def _opt_bool(val: Any) -> Optional[bool]:
+            return val if isinstance(val, bool) else None
+
+        def _opt_int(val: Any) -> Optional[int]:
+            return val if (isinstance(val, int) and not isinstance(val, bool)) else None
+
+        excerpt = ""
+        env_log = obs_data.get("environment_log")
+        if isinstance(env_log, str) and env_log.strip():
+            first_line = next((ln.strip() for ln in env_log.splitlines() if ln.strip()), "")
+            excerpt = first_line[:180]
+        elif isinstance(obs_data.get("source"), str) and obs_data["source"].strip():
+            excerpt = obs_data["source"].strip()[:180]
+
+        verified[job_id] = {
+            "path": ev_path_str,
+            "observed_at": obs_data.get("observed_at") if isinstance(obs_data.get("observed_at"), str) else None,
+            "device_guard_started": _opt_bool(obs_data.get("device_guard_started")),
+            "device_worker_started": _opt_bool(obs_data.get("device_worker_started")),
+            "guard_exit": _opt_int(obs_data.get("guard_exit")),
+            "supervisor_exit": _opt_int(obs_data.get("supervisor_exit")),
+            "query_exit": _opt_int(obs_data.get("query_exit")),
+            "diagnostic_excerpt": excerpt,
+        }
+    return verified, warnings
+
+
 def _load_strategy_plan(
     workspace_root: Path,
     resolved_project_dir: Path,

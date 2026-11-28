@@ -5,6 +5,7 @@ const state = {
   drawerTab: 'flow',
   selectedId: null,
   selectedStrategyId: null,
+  selectedRunId: null,
   highlightBest: false,
   showRefEdges: true,
   drawerWidth: Math.max(360, Math.round((typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5)),
@@ -107,6 +108,41 @@ const PHASE_LABELS = {
 
 function phaseLabel(phase) {
   return PHASE_LABELS[phase] || phase;
+}
+
+const JOB_OUTCOME_META = {
+  used_device: { label: '已用卡执行', color: '#0d9488' },
+  guard_exited_no_worker: { label: '守卫退出·未启动Worker', color: '#f59e0b' },
+  env_or_launch_failed: { label: '环境/启动失败', color: '#ea580c' },
+  unacquired: { label: '未获卡(0用量)', color: '#d97706' },
+  terminal_unsettled: { label: '已结束待结算', color: '#a78bfa' },
+  unknown: { label: '状态未知', color: '#64748b' },
+  in_flight: { label: '作业进行中', color: '#3b82f6' },
+};
+
+function jobOutcomeMeta(tag) {
+  return JOB_OUTCOME_META[tag] || { label: tag || '未知', color: '#64748b' };
+}
+
+const TIMING_STATUS_LABELS = {
+  timed: '已计时',
+  open: '进行中',
+  missing_start: '未记录准入',
+  reversed_clock: '时钟异常',
+  untimed: '未计时',
+};
+
+function timingStatusLabel(st) {
+  return TIMING_STATUS_LABELS[st] || st || '未计时';
+}
+
+function harnessTimelineData() {
+  const oh = (typeof ohData === 'function') ? ohData() : (DAG && DAG.operator_harness);
+  const tl = oh && oh.execution_timeline;
+  if (tl && tl.schema === 'agent-tracing/harness-timeline@1' && Array.isArray(tl.runs) && tl.runs.length > 0) {
+    return tl;
+  }
+  return null;
 }
 
 function catStyle(cat) {

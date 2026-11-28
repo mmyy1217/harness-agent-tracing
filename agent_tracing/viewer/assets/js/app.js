@@ -13,12 +13,31 @@ function renderHeader() {
   const hasMeasuredTiming = measuredTotalS > 0 || (DAG.attempts || []).some(a => (a.timeline || []).length > 0);
   const covTxt = timingCoverage(DAG.attempts || []);
   const countsEl = document.getElementById('meta-counts');
-  countsEl.textContent =
-    `${(DAG.attempts || []).length} 次尝试 · ${(DAG.edges || []).length} 条边 · ${hasMeasuredTiming ? '实测耗时 ' + fmtDur(measuredTotalS) : covTxt}`;
-  const unattrTipParts = [covTxt];
-  if ((gp.unattributed_timed_attempts_s || 0) > 0) unattrTipParts.push(`阶段间未归类间隔: ${fmtDur(gp.unattributed_timed_attempts_s)}`);
-  if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入实测耗时）`);
-  countsEl.title = unattrTipParts.join(' · ');
+  const htl = harnessTimelineData();
+  if (htl && htl.summary && (htl.summary.timed_run_count > 0 || htl.summary.open_run_count > 0)) {
+    const sm = htl.summary;
+    const rs = sm.reservation_summary || {};
+    const recS = sm.receipt_summary || {};
+    const resPart = rs.count > 0 ? ` · 控制预留 ${fmtDur(rs.total_s || 0)} (${rs.count}次)` : '';
+    const recPart = (recS.count > 0 && Number(recS.total_s || 0) > 0) ? ` · 回执 ${fmtDur(recS.total_s)}` : '';
+    countsEl.textContent =
+      `${(DAG.attempts || []).length} 候选 · ${sm.timed_run_count || 0}/${sm.run_count || 0} runs · 活跃墙钟 ${fmtDur(sm.active_wall_union_s || 0)}${resPart}${recPart}`;
+    const tipLines = [
+      `总墙钟跨度: ${fmtDur(sm.wall_clock_span_s || 0)}`,
+      `活跃墙钟(并发去重): ${fmtDur(sm.active_wall_union_s || 0)}`,
+      `累加 Run 时长: ${fmtDur(sm.cumulative_run_s || 0)}`,
+    ];
+    if (rs.count > 0) tipLines.push(`控制面预留: ${rs.count} 次 (${fmtDur(rs.total_s || 0)}) · 作业 ${rs.job_count || 0} 次 (${fmtDur(rs.total_job_s || 0)})`);
+    tipLines.push(covTxt);
+    countsEl.title = tipLines.join('\n');
+  } else {
+    countsEl.textContent =
+      `${(DAG.attempts || []).length} 次尝试 · ${(DAG.edges || []).length} 条边 · ${hasMeasuredTiming ? '实测耗时 ' + fmtDur(measuredTotalS) : covTxt}`;
+    const unattrTipParts = [covTxt];
+    if ((gp.unattributed_timed_attempts_s || 0) > 0) unattrTipParts.push(`阶段间未归类间隔: ${fmtDur(gp.unattributed_timed_attempts_s)}`);
+    if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入实测耗时）`);
+    countsEl.title = unattrTipParts.join(' · ');
+  }
 
   const gu = DAG.global_usage || {};
   const tokEl = document.getElementById('meta-tokens');
@@ -232,6 +251,15 @@ function openWarningsDrawer() {
   renderDrawer();
 }
 
+function selectRun(runId) {
+  if (!harnessTimelineData()) return;
+  state.drawerMode = 'run';
+  state.selectedRunId = runId;
+  state.drawerForcedInAltView = true;
+  renderDrawer();
+  if (state.view === 'timeline') renderTimeline();
+}
+
 function selectAttempt(id) {
   if (state.foldLeaves && terminalLeaves().has(id)) state.foldLeaves = false;
   state.drawerMode = 'attempt';
@@ -256,7 +284,8 @@ function focusAttempt(id) {
 }
 
 function closeDrawer() {
-  if (state.drawerMode === 'warnings') {
+  if (state.drawerMode === 'warnings' || state.drawerMode === 'run') {
+    state.selectedRunId = null;
     state.drawerMode = state.dagMode === 'strategy' ? 'strategy' : 'attempt';
     state.drawerForcedInAltView = false;
   } else if (state.view !== 'dag') {
@@ -518,7 +547,9 @@ window.addEventListener('keydown', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
   if (e.code === 'Space') { state.spaceDown = true; vp.style.cursor = 'grab'; }
   else if (e.key === 'Escape') {
-    if (state.selectedId) closeDrawer();
+    const drawerEl = document.getElementById('detail-drawer');
+    const drawerOpen = Boolean(drawerEl && !drawerEl.classList.contains('hidden'));
+    if (drawerOpen) closeDrawer();
     else if (state.view === 'timeline' && state.tlPlayheadMs != null) {
       state.tlPlayheadMs = null;
       updateTimelinePlayheadDom();
@@ -707,6 +738,11 @@ tlViewEl.addEventListener('click', e => {
   // Click anywhere in the lanes or ruler places/moves the video-editor playhead line.
   if (e.target.closest('.tl-lane') || e.target.closest('.tl-ruler-track')) {
     setTimelinePlayheadAtClientX(e.clientX);
+  }
+  const runHit = e.target.closest('[data-run-id]');
+  if (runHit) {
+    selectRun(runHit.getAttribute('data-run-id'));
+    return;
   }
   const hit = e.target.closest('[data-attempt-id]');
   if (hit) {

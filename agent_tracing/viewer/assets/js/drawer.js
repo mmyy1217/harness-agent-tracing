@@ -395,11 +395,145 @@ function renderWarningsDrawer() {
   </div>`;
 }
 
+function renderRunDrawer(run) {
+  const drawer = document.getElementById('detail-drawer');
+  const resizer = document.getElementById('drawer-resizer');
+  if (!run) {
+    drawer.classList.add('hidden');
+    if (resizer) resizer.classList.add('hidden');
+    return;
+  }
+  drawer.classList.remove('hidden');
+  if (resizer) resizer.classList.remove('hidden');
+  drawer.style.width = state.drawerWidth + 'px';
+
+  document.getElementById('drawer-title').textContent = `Run ${run.run_id}`;
+  const stEl = document.getElementById('drawer-status');
+  if (stEl) {
+    const stTxt = run.disposition ? `closed:${run.disposition}` : (run.lifecycle_status || 'in_flight');
+    stEl.textContent = stTxt;
+    stEl.className = `status-badge ${statusClass(run.lifecycle_status || 'in_flight')}`;
+  }
+  const subParts = [
+    run.stage,
+    run.operation || null,
+    run.timing_status === 'timed' && run.duration_s != null ? `调度时长 ${fmtDur(run.duration_s)}` : timingStatusLabel(run.timing_status),
+  ].filter(Boolean);
+  document.getElementById('drawer-sub').textContent = subParts.join(' · ');
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'none';
+
+  const stratBtn = run.search_node_id
+    ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(run.search_node_id)}">策略 ${esc(run.search_node_id)} →</button>`
+    : '-';
+  const inBtn = run.input_candidate_id
+    ? `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(run.input_candidate_id)}">输入 ${esc(run.input_candidate_id)}</button>`
+    : '<span style="color:var(--muted)">无</span>';
+  const evBtn = run.evaluated_candidate_id
+    ? `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(run.evaluated_candidate_id)}">评测 ${esc(run.evaluated_candidate_id)}</button>`
+    : '<span style="color:var(--muted)">无</span>';
+  const prodBtns = Array.isArray(run.produced_candidate_ids) && run.produced_candidate_ids.length
+    ? run.produced_candidate_ids.map(cid => `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(cid)}">产出 ${esc(cid)}</button>`).join(' ')
+    : '<span style="color:var(--muted)">无</span>';
+
+  let html = `<div class="section">
+    <div class="section-title"><span>Run 调度概览</span><span>${esc(timingStatusLabel(run.timing_status))}</span></div>
+    <div class="oh-kv-grid">
+      <div class="oh-kv-row"><span class="oh-kv-key">所属策略:</span><span class="oh-kv-val">${stratBtn}</span></div>
+      <div class="oh-kv-row"><span class="oh-kv-key">阶段/模式:</span><span class="oh-kv-val"><code>${esc(run.stage)}${run.operation ? ' / ' + esc(run.operation) : ''}</code>${run.queue_item_id ? ` · queue=${esc(run.queue_item_id)}` : ''}${run.batch_id ? ` · batch=${esc(run.batch_id)}` : ''}</span></div>
+      <div class="oh-kv-row"><span class="oh-kv-key">候选角色:</span><span class="oh-kv-val" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">输入:${inBtn} · 评测:${evBtn} · 产出:${prodBtns}</span></div>
+      <div class="oh-kv-row"><span class="oh-kv-key">协调者时间:</span><span class="oh-kv-val">${run.admitted_at ? esc(fmtShortIso(run.admitted_at)) : '未记录准入'} → ${run.ended_at ? esc(fmtShortIso(run.ended_at)) : (run.open ? '进行中' : '未记录终态')}${run.duration_s != null ? ` (<b>${esc(fmtDur(run.duration_s))}</b>)` : ''}</span></div>
+      ${run.summary ? `<div class="oh-kv-row"><span class="oh-kv-key">摘要:</span><span class="oh-kv-val" style="white-space:pre-wrap">${esc(run.summary)}</span></div>` : ''}
+      ${run.task_path ? `<div class="oh-kv-row"><span class="oh-kv-key">TASK:</span><span class="oh-kv-val"><code>${esc(run.task_path)}</code></span></div>` : ''}
+      ${run.result_path ? `<div class="oh-kv-row"><span class="oh-kv-key">RESULT:</span><span class="oh-kv-val"><code>${esc(run.result_path)}</code></span></div>` : ''}
+    </div>
+  </div>`;
+
+  const reservations = run.reservations || [];
+  if (reservations.length) {
+    const resRows = reservations.map(r => `<div class="item-card" style="border-left-color:#f59e0b">
+      <div class="item-top">
+        <span style="font-weight:700;color:#fde68a">${esc(r.reservation_id)}</span>
+        <span class="pill">${esc(r.pool || '-')} · ${r.duration_s != null ? esc(fmtDur(r.duration_s)) : esc(timingStatusLabel(r.timing_status))}</span>
+      </div>
+      <div class="item-meta">额度: used=<b>${esc(r.used != null ? r.used : '-')}</b> / amount=${esc(r.amount != null ? r.amount : '-')}${r.unit ? ' ' + esc(r.unit) : ''} · ${r.settled ? '已结算' : '未结算'}</div>
+      <div class="item-meta">${r.reserved_at ? esc(fmtShortIso(r.reserved_at)) : '-'} → ${r.settled_at ? esc(fmtShortIso(r.settled_at)) : (r.open ? '进行中' : '-')}</div>
+    </div>`).join('');
+    html += `<div class="section">
+      <div class="section-title"><span>控制面资源预留 (Reservations)</span><span>${reservations.length} 条</span></div>
+      ${resRows}
+    </div>`;
+  }
+
+  const jobs = run.jobs || [];
+  if (jobs.length) {
+    const jobRows = jobs.map(j => {
+      const om = jobOutcomeMeta(j.outcome_tag);
+      const obs = j.observation || {};
+      const obsBits = [];
+      if (obs.device_guard_started != null) obsBits.push(`guard_started=${obs.device_guard_started}`);
+      if (obs.device_worker_started != null) obsBits.push(`worker_started=${obs.device_worker_started}`);
+      if (obs.guard_exit != null) obsBits.push(`guard_exit=${obs.guard_exit}`);
+      if (obs.supervisor_exit != null) obsBits.push(`supervisor_exit=${obs.supervisor_exit}`);
+      if (obs.query_exit != null) obsBits.push(`query_exit=${obs.query_exit}`);
+      return `<div class="item-card" style="border-left-color:${om.color}">
+        <div class="item-top">
+          <span style="font-weight:700;color:var(--text-bright)">${esc(j.job_id)}</span>
+          <div style="display:flex;gap:5px;align-items:center">
+            <span class="pill" style="color:${om.color};border-color:${om.color}">${esc(om.label)}</span>
+            <span class="status-badge ${statusClass(j.final_status)}">${esc(j.final_status)}</span>
+          </div>
+        </div>
+        <div class="item-meta">预留: <code>${esc(j.reservation_id || '-')}</code> · Pool: <code>${esc(j.pool || '-')}</code> · 耗时: ${j.duration_s != null ? esc(fmtDur(j.duration_s)) : esc(timingStatusLabel(j.timing_status))}</div>
+        <div class="item-meta">intent=${j.intent_at ? esc(fmtShortIso(j.intent_at)) : '-'}${j.submitted_at ? ' · submitted=' + esc(fmtShortIso(j.submitted_at)) : ''}${j.terminal_at ? ' · terminal=' + esc(fmtShortIso(j.terminal_at)) : ''}</div>
+        ${obsBits.length ? `<div class="item-meta">观测字段: <code>${esc(obsBits.join(' · '))}</code></div>` : ''}
+        ${obs.diagnostic_excerpt ? `<div class="item-meta" style="color:#fde68a">${esc(obs.diagnostic_excerpt)}</div>` : ''}
+      </div>`;
+    }).join('');
+    html += `<div class="section">
+      <div class="section-title"><span>控制面作业 (Control Jobs)</span><span>${jobs.length} 条</span></div>
+      ${jobRows}
+    </div>`;
+  }
+
+  const receipts = run.receipt_spans || [];
+  if (receipts.length) {
+    const recRows = receipts.map(r => `<div class="item-card" style="border-left-color:#10b981">
+      <div class="item-top">
+        <span style="font-weight:700;color:#6ee7b7">${esc(r.request_id || '(anonymous)')}</span>
+        <div style="display:flex;gap:5px;align-items:center">
+          <span class="pill">${esc(r.clock_domain)}</span>
+          <span class="status-badge ${statusClass(r.status)}">${esc(r.status || 'ok')}</span>
+        </div>
+      </div>
+      <div class="item-meta">Backend: <code>${esc(r.backend || '-')}</code> · 耗时: <b>${r.duration_s != null ? esc(fmtDur(r.duration_s)) : '-'}</b> · valid=${esc(r.valid)}${r.matched_job_id ? ` · 关联作业=${esc(r.matched_job_id)}` : ''}</div>
+      ${r.started_at || r.ended_at ? `<div class="item-meta">${r.started_at ? esc(fmtShortIso(r.started_at)) : '-'} → ${r.ended_at ? esc(fmtShortIso(r.ended_at)) : '-'}</div>` : ''}
+      ${r.device_status ? `<div class="item-meta">设备回执: <code>${esc(r.device_status)}</code> (exits_ok=${esc(r.device_exits_ok)})</div>` : ''}
+    </div>`).join('');
+    html += `<div class="section">
+      <div class="section-title"><span>验证执行回执 (Execution Receipts)</span><span>${receipts.length} 条</span></div>
+      ${recRows}
+    </div>`;
+  }
+
+  document.getElementById('drawer-body').innerHTML = html;
+}
+
 function renderDrawer() {
   const drawer = document.getElementById('detail-drawer');
   const resizer = document.getElementById('drawer-resizer');
   if (state.drawerMode === 'warnings' && ohData()) {
     renderWarningsDrawer();
+    return;
+  }
+  if (state.drawerMode === 'run' && harnessTimelineData()) {
+    const run = (harnessTimelineData().runs || []).find(r => r.run_id === state.selectedRunId);
+    if (!run) {
+      drawer.classList.add('hidden');
+      if (resizer) resizer.classList.add('hidden');
+      return;
+    }
+    renderRunDrawer(run);
     return;
   }
   if (state.drawerMode === 'strategy' && ohData()) {
