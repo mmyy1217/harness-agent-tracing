@@ -15,7 +15,9 @@ Check:
 | --- | --- |
 | Bare repo (no harness) | Use `agent-trace attempt` + `agent-trace run --phase ... -- <cmd>` + `phase start` |
 | Repo with existing benchmark JSON output | Wrap benchmark with `agent-trace run --metric-json results.json -- <cmd>` |
-| Existing Harness with its own run ledger | Write a small project-local Python adapter defining `collect(source_path) -> dict` (`agent-tracing/ingest@1`) and run `agent-trace ingest --adapter adapter.py <dir>` |
+| Multi-attempt remote sweep writing span JSONL + `clock.json` | Batch-import atomically with `agent-trace ingest-spans spans.jsonl --clock-file clock.json --reference-attempts <BASE> --perf-evidence-quality diagnostic` (idempotent, clock-calibrated, folds per-case tables in UI) |
+| Operator Harness project (`.workspace/<project>/project.json` with `tracing.enabled: true`) | **Never** double-write manual `init/attempt/result` into the Harness trace; use `$harness-tracing` or `agent-trace --dir <tracing.store_dir> --trace <tracing.trace_id> sync-harness --project-dir .workspace/<project>` |
+| Other Harness with its own run ledger | Write a small project-local Python adapter defining `collect(source_path) -> dict` (`agent-tracing/ingest@1`) and run `agent-trace ingest --adapter adapter.py <dir>` |
 
 See `examples/adapters/harness_adapter_example.py` for a complete ~60-line reference adapter.
 

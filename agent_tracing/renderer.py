@@ -197,6 +197,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .st-passed { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.34); }
   .st-failed, .st-fail, .st-error { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
   .st-abandoned, .st-regressed { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+  .st-blocked, .st-timeout { background: rgba(249, 115, 22, 0.2); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.45); }
+  .st-diagnostic, .st-insufficient { background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.42); }
+  .st-skipped { background: rgba(148, 163, 184, 0.14); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.28); }
   .st-running { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
   .st-ok, .st-info, .st-neutral { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
 
@@ -585,6 +588,114 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap;
   }
   .tl-hover-tag.flip-left { left: auto; right: 6px; }
+
+  /* Operator Harness Context Bar, Strategy Tree & Knowledge Cards */
+  .oh-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 6px 16px; background: #0f172a; border-bottom: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted); flex-shrink: 0; z-index: 19;
+  }
+  .oh-bar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .oh-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: rgba(30, 41, 59, 0.9); color: #cbd5e1; border: 1px solid var(--border);
+  }
+  .oh-chip.primary { background: rgba(20, 184, 166, 0.14); color: #5eead4; border-color: rgba(20, 184, 166, 0.4); }
+  .oh-chip.warn {
+    background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.48);
+    cursor: pointer;
+  }
+  .oh-chip.warn:hover { background: rgba(245, 158, 11, 0.25); color: #fde68a; }
+  .node-card.strategy-card { border-color: rgba(45, 212, 191, 0.35); }
+  .node-card.strategy-card.current-strategy {
+    border-color: rgba(20, 184, 166, 0.8);
+    box-shadow: 0 0 20px rgba(20, 184, 166, 0.18), var(--shadow);
+  }
+  .node-card.strategy-card.selected {
+    border-color: #2dd4bf;
+    box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.45), var(--shadow);
+  }
+  .st-open { background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(20, 184, 166, 0.4); }
+  .st-parked { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+  .st-closed { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
+  .st-in_flight { background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); }
+  .oh-kv-grid { display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 1.5; }
+  .oh-kv-row { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .oh-kv-key { color: var(--muted); font-weight: 600; min-width: 74px; flex-shrink: 0; font-size: 11.5px; }
+  .oh-kv-val { color: var(--text); word-break: break-word; flex: 1; }
+  .oh-chip-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600;
+    background: rgba(59, 130, 246, 0.15); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);
+    cursor: pointer;
+  }
+  .oh-chip-btn:hover { background: rgba(59, 130, 246, 0.26); color: #dbeafe; }
+  .oh-chip-btn.teal {
+    background: rgba(20, 184, 166, 0.14); color: #5eead4; border-color: rgba(20, 184, 166, 0.42);
+  }
+  .oh-chip-btn.teal:hover { background: rgba(20, 184, 166, 0.26); color: #ccfbf1; }
+  .oh-kb-card {
+    border: 1px solid var(--border); border-left: 3px solid #14b8a6;
+    border-radius: 7px; padding: 9px 11px; margin-bottom: 8px; background: var(--surface);
+  }
+  .oh-kb-card.cooled { border-left-color: #a78bfa; }
+  .oh-kb-card.has-warn { border-left-color: #f59e0b; border-color: rgba(245, 158, 11, 0.42); }
+  .oh-warn-box {
+    margin-top: 6px; padding: 6px 8px; border-radius: 6px; font-size: 11.5px; line-height: 1.45;
+    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.42); color: #fde68a;
+  }
+  .oh-rev-card {
+    margin-top: 6px; padding: 7px 9px; border-radius: 6px;
+    background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.16);
+  }
+
+  /* Cross-Candidate Same-Comparison-Identity Matrix */
+  .matrix-view {
+    flex: 1; overflow: auto; padding: 16px 20px; background: var(--bg);
+    display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  }
+  .matrix-view.hidden { display: none; }
+  .mx-banner {
+    flex-shrink: 0;
+    padding: 9px 12px; border-radius: 8px; font-size: 12px; line-height: 1.5;
+    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.42); color: #fde68a;
+  }
+  .mx-group {
+    flex-shrink: 0;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+    overflow: hidden; box-shadow: var(--shadow);
+  }
+  .mx-group-head {
+    padding: 11px 14px; border-bottom: 1px solid var(--border); background: #0f172a;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .mx-attested {
+    padding: 7px 14px; border-bottom: 1px solid var(--border); background: rgba(15, 23, 42, 0.45);
+    font-size: 11px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  }
+  .mx-scroll { overflow-x: auto; }
+  .mx-table {
+    width: 100%; border-collapse: collapse; font-size: 12px;
+  }
+  .mx-table th, .mx-table td {
+    padding: 8px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    border-right: 1px solid rgba(148, 163, 184, 0.08); text-align: left; vertical-align: top;
+  }
+  .mx-table th {
+    background: rgba(15, 23, 42, 0.72); color: #cbd5e1; font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .mx-table tr.mx-row:hover { background: rgba(59, 130, 246, 0.06); }
+  .mx-cell-stat { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 12px; color: var(--text-bright); }
+  .mx-cell-jitter { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .mx-outs { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 4px; }
+  .mx-out { font-size: 10px; padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, monospace; font-weight: 600; }
+  .mx-out.ok { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .mx-out.fail { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.42); }
+  .mx-out.miss { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+  .mx-delta { display: inline-block; font-size: 10.5px; font-family: ui-monospace, monospace; padding: 0 5px; border-radius: 4px; margin-top: 2px; font-weight: 600; }
+  .mx-delta.bad { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.38); }
+  .mx-delta.good { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.32); }
 </style>
 </head>
 <body>
@@ -601,6 +712,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button id="tab-dag" class="active" onclick="switchView('dag')">全局 DAG</button>
       <button id="tab-timeline" onclick="switchView('timeline')">时间线</button>
       <button id="tab-prof" onclick="switchView('profiling')">阶段耗时汇总</button>
+      <button id="tab-matrix" onclick="switchView('matrix')" style="display:none">同口径对照</button>
+    </div>
+    <div id="dag-mode-tabs" class="tabs" style="display:none">
+      <button id="dmode-candidate" class="active" onclick="switchDagMode('candidate')">候选谱系</button>
+      <button id="dmode-strategy" onclick="switchDagMode('strategy')">策略树</button>
     </div>
     <button id="btn-best" onclick="toggleBestPath()">高亮最优路径</button>
     <button id="btn-ref-edges" class="active" onclick="toggleRefEdges()">显示思路参考边</button>
@@ -610,6 +726,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <button id="btn-live" onclick="toggleLive()" style="display:none">实时刷新: 开</button>
   </div>
 </header>
+<div id="oh-bar" class="oh-bar" style="display:none"></div>
 
 <div class="main">
   <div id="dag-viewport" class="viewport">
@@ -617,7 +734,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       <svg id="edges-layer" class="edges-layer"></svg>
       <div id="nodes-layer"></div>
     </div>
-    <div class="legend">
+    <div id="dag-legend" class="legend">
       <div class="legend-item"><span class="legend-line" style="background:#3b82f6"></span>code_from（实线=代码继承）</div>
       <div class="legend-item"><span class="legend-line" style="background:#10b981"></span>absorbed（实线=融合优化）</div>
       <div class="legend-item"><span class="legend-line dashed-blue"></span>motivated_by（虚线=仅思路参考）</div>
@@ -634,6 +751,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <div id="timeline-view" class="timeline-view hidden"></div>
   <div id="profiling-view" class="profiling-view hidden"></div>
+  <div id="matrix-view" class="matrix-view hidden"></div>
 
   <div id="drawer-resizer" class="drawer-resizer hidden" title="拖动调整边栏宽度"></div>
   <aside id="detail-drawer" class="drawer hidden">
@@ -665,8 +783,11 @@ const LIVE_API = __LIVE_API__;
 
 const state = {
   view: 'dag',
+  dagMode: 'candidate',
+  drawerMode: 'attempt',
   drawerTab: 'flow',
   selectedId: null,
+  selectedStrategyId: null,
   highlightBest: false,
   showRefEdges: true,
   drawerWidth: Math.max(360, Math.round((typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5)),
@@ -809,6 +930,21 @@ function timingCoverage(attempts) {
   return `已计时步骤 ${timedItems}/${items.length} · ${spans.length ? spans.length + ' 个计时区间' : '实验耗时未知'}`;
 }
 
+function measuredAttemptDur(att) {
+  if (!att || !(att.timeline || []).length) return 0;
+  const st = att.stats || {};
+  if (st.measured_duration_s != null) return Number(st.measured_duration_s || 0);
+  if (att.measured_phase_summary != null) {
+    return Object.values(att.measured_phase_summary).reduce((s, v) => s + Number(v || 0), 0);
+  }
+  const ps = att.phase_summary || {};
+  const psEntries = Object.entries(ps);
+  if (psEntries.length) {
+    return psEntries.filter(([k]) => k !== 'unattributed').reduce((s, [, v]) => s + Number(v || 0), 0);
+  }
+  return Number(st.total_duration_s || 0);
+}
+
 function visibleAttempts() {
   const actorSel = document.getElementById('actor-filter').value;
   return (DAG.attempts || []).filter(a => !actorSel || a.actor === actorSel);
@@ -822,8 +958,38 @@ function visibleEdges(attIds) {
 }
 
 function computeHighlightSet(edges) {
-  if (state.highlightBest && DAG.best_path && DAG.best_path.length) {
-    return new Set(DAG.best_path);
+  if (state.highlightBest) {
+    const ohCur = ohData();
+    const cmpGroups = (ohCur && Array.isArray(ohCur.comparison_groups)) ? ohCur.comparison_groups : [];
+    if (cmpGroups.length > 1) {
+      const targets = [];
+      if (DAG.promoted_attempt_id) {
+        targets.push(DAG.promoted_attempt_id);
+      } else {
+        for (const g of cmpGroups) {
+          const w = g.fastest_verified_candidate_id || g.fastest_candidate_id;
+          if (w) targets.push(w);
+        }
+      }
+      if (targets.length) {
+        const edgeList = edges || DAG.edges || [];
+        const set = new Set(targets);
+        const stack = [...targets];
+        while (stack.length) {
+          const cur = stack.pop();
+          for (const e of edgeList) {
+            if (e.target === cur && !set.has(e.source)) {
+              set.add(e.source);
+              stack.push(e.source);
+            }
+          }
+        }
+        return set;
+      }
+    }
+    if (DAG.best_path && DAG.best_path.length) {
+      return new Set(DAG.best_path);
+    }
   }
   if (!state.selectedId) return null;
   const set = new Set([state.selectedId]);
@@ -854,12 +1020,18 @@ function renderHeader() {
   targetEl.style.display = targetTxt ? 'inline-flex' : 'none';
 
   const gp = DAG.global_profiling || {};
-  const hasMeasuredTiming = (DAG.attempts || []).some(a => (a.timeline || []).length > 0);
+  const measuredTotalS = gp.measured_total_s != null
+    ? Number(gp.measured_total_s || 0)
+    : Object.entries(gp.by_phase || {}).filter(([k]) => k !== 'unattributed').reduce((s, [, v]) => s + Number(v || 0), 0);
+  const hasMeasuredTiming = measuredTotalS > 0 || (DAG.attempts || []).some(a => (a.timeline || []).length > 0);
   const covTxt = timingCoverage(DAG.attempts || []);
   const countsEl = document.getElementById('meta-counts');
   countsEl.textContent =
-    `${(DAG.attempts || []).length} 次尝试 · ${(DAG.edges || []).length} 条边 · ${hasMeasuredTiming ? '总耗时 ' + fmtDur(gp.total_s || 0) : covTxt}`;
-  countsEl.title = covTxt;
+    `${(DAG.attempts || []).length} 次尝试 · ${(DAG.edges || []).length} 条边 · ${hasMeasuredTiming ? '实测耗时 ' + fmtDur(measuredTotalS) : covTxt}`;
+  const unattrTipParts = [covTxt];
+  if ((gp.unattributed_timed_attempts_s || 0) > 0) unattrTipParts.push(`阶段间未归类间隔: ${fmtDur(gp.unattributed_timed_attempts_s)}`);
+  if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入实测耗时）`);
+  countsEl.title = unattrTipParts.join(' · ');
 
   const gu = DAG.global_usage || {};
   const tokEl = document.getElementById('meta-tokens');
@@ -875,16 +1047,54 @@ function renderHeader() {
   }
 
   const bestEl = document.getElementById('meta-best');
-  if (DAG.best_attempt_id || DAG.selected_attempt_id) {
+  const ohCur = ohData();
+  const cmpGroups = (ohCur && Array.isArray(ohCur.comparison_groups)) ? ohCur.comparison_groups : [];
+  if (cmpGroups.length > 0) {
+    const parts = [];
+    const tips = [];
+    if (DAG.selected_attempt_id) {
+      parts.push(`✓ 交付: ${DAG.selected_attempt_id}`);
+    }
+    if (DAG.promoted_attempt_id) {
+      const pGrp = cmpGroups.find(g => g.promoted_candidate_id === DAG.promoted_attempt_id);
+      parts.push(`⬆ 晋升: ${DAG.promoted_attempt_id}${pGrp ? ' (' + pGrp.group_id + ')' : ''}`);
+    }
+    for (const g of cmpGroups) {
+      const fVer = g.fastest_verified_candidate_id;
+      const fRaw = g.fastest_candidate_id;
+      if (fRaw) {
+        if (fVer && fVer !== fRaw) {
+          parts.push(`★ ${g.group_id}最快: ${fRaw}(未校验)/✓${fVer}`);
+        } else if (fVer) {
+          parts.push(`★ ${g.group_id}最快: ${fVer}`);
+        } else {
+          parts.push(`★ ${g.group_id}最快: ${fRaw}(未校验)`);
+        }
+      }
+      tips.push(`${g.group_id} [${String(g.comparison_identity || '').slice(0, 8)}]: ${g.backend || '-'} / ${g.metric} / ${g.statistic}`);
+    }
+    if (parts.length) {
+      bestEl.style.display = 'inline-flex';
+      bestEl.textContent = parts.join(' · ');
+      bestEl.title = tips.join('\n');
+    } else {
+      bestEl.style.display = meta.primary_metric ? 'inline-flex' : 'none';
+      bestEl.textContent = '暂无可排名结果 · ' + (meta.primary_metric || '');
+      bestEl.title = tips.join('\n');
+    }
+  } else if (DAG.best_attempt_id || DAG.selected_attempt_id || DAG.promoted_attempt_id) {
     bestEl.style.display = 'inline-flex';
     const parts = [];
     if (DAG.selected_attempt_id) {
       parts.push(`✓ 交付: ${DAG.selected_attempt_id}`);
     }
+    if (DAG.promoted_attempt_id) {
+      parts.push(`⬆ 晋升: ${DAG.promoted_attempt_id}`);
+    }
     if (DAG.best_attempt_id) {
       if (DAG.best_verified_attempt_id && DAG.best_verified_attempt_id !== DAG.best_attempt_id) {
         parts.push(`★ 最快: ${DAG.best_attempt_id} (未校验) · ✓ 已验证: ${DAG.best_verified_attempt_id}`);
-      } else if (DAG.selected_attempt_id && DAG.selected_attempt_id === DAG.best_attempt_id) {
+      } else if (DAG.selected_attempt_id && DAG.selected_attempt_id === DAG.best_attempt_id && !DAG.promoted_attempt_id) {
         parts[0] = `★ 交付最优: ${DAG.selected_attempt_id}`;
       } else if (DAG.best_verified_attempt_id === DAG.best_attempt_id) {
         parts.push(`★ 最优(已校验): ${DAG.best_attempt_id}`);
@@ -893,9 +1103,11 @@ function renderHeader() {
       }
     }
     bestEl.textContent = parts.join(' · ');
+    bestEl.title = '';
   } else {
     bestEl.style.display = meta.primary_metric ? 'inline-flex' : 'none';
     bestEl.textContent = '暂无可排名结果 · ' + (meta.primary_metric || '');
+    bestEl.title = '';
   }
 
   const actors = [...new Set((DAG.attempts || []).map(a => a.actor).filter(Boolean))];
@@ -915,6 +1127,87 @@ function renderHeader() {
     lb.textContent = state.liveEnabled ? '实时刷新: 开' : '实时刷新: 关';
     lb.classList.toggle('active', state.liveEnabled);
   }
+
+  renderOhBar();
+}
+
+function fmtShortIso(iso) {
+  if (!iso) return '未知';
+  const s = String(iso);
+  return s.replace('T', ' ').replace(/\.\d+/, '').replace('+00:00', 'Z');
+}
+
+function ohData() {
+  return (DAG && typeof DAG.operator_harness === 'object' && DAG.operator_harness) ? DAG.operator_harness : null;
+}
+
+function renderOhBar() {
+  const oh = ohData();
+  const bar = document.getElementById('oh-bar');
+  const modeTabs = document.getElementById('dag-mode-tabs');
+  const isStrategy = Boolean(oh && state.view === 'dag' && state.dagMode === 'strategy');
+  if (modeTabs) {
+    modeTabs.style.display = (oh && state.view === 'dag') ? 'inline-flex' : 'none';
+    const bCand = document.getElementById('dmode-candidate');
+    const bStrat = document.getElementById('dmode-strategy');
+    if (bCand) bCand.classList.toggle('active', state.dagMode === 'candidate');
+    if (bStrat) bStrat.classList.toggle('active', state.dagMode === 'strategy');
+  }
+  const btnBest = document.getElementById('btn-best');
+  const btnRef = document.getElementById('btn-ref-edges');
+  if (btnBest) btnBest.style.display = (state.view === 'dag' && !isStrategy) ? '' : 'none';
+  if (btnRef) btnRef.style.display = (state.view === 'dag' && !isStrategy) ? '' : 'none';
+
+  const leg = document.getElementById('dag-legend');
+  if (leg) {
+    if (isStrategy) {
+      leg.innerHTML =
+        '<div class="legend-item"><span class="legend-line" style="background:#14b8a6"></span>策略父子演进（search_nodes）</div>' +
+        '<div class="legend-item">点击策略查看机制契约、候选版本、独立 Run 与 Hot/Cooled 知识</div>' +
+        '<div class="legend-item">滚轮定点缩放 · 拖拽移动 · 双击聚焦</div>';
+    } else {
+      leg.innerHTML =
+        '<div class="legend-item"><span class="legend-line" style="background:#3b82f6"></span>code_from（实线=代码继承）</div>' +
+        '<div class="legend-item"><span class="legend-line" style="background:#10b981"></span>absorbed（实线=融合优化）</div>' +
+        '<div class="legend-item"><span class="legend-line dashed-blue"></span>motivated_by（虚线=仅思路参考）</div>' +
+        '<div class="legend-item"><span class="legend-line dashed-red"></span>pivoted_from（虚线=失败转向）</div>' +
+        '<div class="legend-item">滚轮定点缩放 · 拖拽移动 · 双击聚焦</div>';
+    }
+  }
+
+  const tabMatrix = document.getElementById('tab-matrix');
+  const mxGroups = (oh && Array.isArray(oh.comparison_groups)) ? oh.comparison_groups : [];
+  if (tabMatrix) {
+    tabMatrix.style.display = mxGroups.length > 0 ? '' : 'none';
+    tabMatrix.textContent = mxGroups.length > 1 ? `同口径对照 (${mxGroups.length}组)` : '同口径对照';
+  }
+  if (!bar) return;
+  if (!oh) {
+    bar.style.display = 'none';
+    return;
+  }
+  bar.style.display = 'flex';
+  const proj = oh.project || {};
+  const snodes = oh.strategy_nodes || [];
+  const sruns = oh.standalone_runs || [];
+  const kn = oh.knowledge || {};
+  const warns = kn.warnings || [];
+  const wmTxt = `水位 ${proj.upstream_event_count || 0} 事件${proj.last_upstream_event_id ? ' (' + proj.last_upstream_event_id + ')' : ''}`;
+  const warnBtn = warns.length
+    ? `<button type="button" class="oh-chip warn" data-open-warnings="1">⚠ ${warns.length} 条知识/漂移提醒</button>`
+    : '<span class="oh-chip" style="color:#34d399;border-color:rgba(16,185,129,0.35)">✓ 知识校验正常</span>';
+  bar.innerHTML = `
+    <div class="oh-bar-group">
+      <span class="oh-chip primary">项目 ${esc(proj.project_id || '')}</span>
+      <span class="oh-chip">${esc(proj.tree_schema || 'search')}</span>
+      ${proj.current_node ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(proj.current_node)}">当前策略: ${esc(proj.current_node)}</button>` : ''}
+      <span>策略 ${snodes.length} · 候选 ${(DAG.attempts || []).length} · 独立Run ${sruns.length} · Hot ${(kn.hot || []).length} · Cooled ${(kn.cooled || []).length}</span>
+    </div>
+    <div class="oh-bar-group">
+      <span>${esc(wmTxt)}</span>
+      <span title="离线页面反映上次 sync-harness 检查时的快照状态">截至上次同步 ${esc(fmtShortIso(proj.synced_at || kn.checked_at))}</span>
+      ${warnBtn}
+    </div>`;
 }
 
 function computeTreeX(attempts, allEdges) {
@@ -1167,7 +1460,155 @@ function mergeParallelEdges(edges) {
   return merged;
 }
 
+function renderStrategyDag() {
+  const nodesLayer = document.getElementById('nodes-layer');
+  const edgesSvg = document.getElementById('edges-layer');
+  const toggle = document.getElementById('fold-leaves');
+  if (toggle) toggle.hidden = true;
+  const oh = ohData();
+  const snodes = (oh && oh.strategy_nodes) || [];
+  if (!snodes.length) {
+    nodesLayer.innerHTML = '<div class="empty-state">暂无策略节点记录。</div>';
+    edgesSvg.innerHTML = '';
+    return;
+  }
+
+  const kn = oh.knowledge || {};
+  const hotById = Object.fromEntries((kn.hot || []).map(h => [h.id, h]));
+  const cooledByKey = Object.fromEntries((kn.cooled || []).map(c => [c.key, c]));
+
+  const pseudoAtts = snodes.map(sn => ({ id: sn.id }));
+  const stratEdges = [];
+  for (const sn of snodes) {
+    if (sn.parent && snodes.some(p => p.id === sn.parent)) {
+      stratEdges.push({
+        source: sn.parent,
+        target: sn.id,
+        kind: 'code',
+        type: 'strategy_child',
+        color: '#14b8a6',
+        label: sn.mechanism_id || 'branch',
+        reason: sn.hypothesis || '',
+      });
+    }
+  }
+  const treeInfo = computeTreeX(pseudoAtts, stratEdges);
+  const byLayer = {};
+  for (const sn of snodes) {
+    const lk = Number(treeInfo.depth[sn.id] || 0);
+    if (!byLayer[lk]) byLayer[lk] = [];
+    byLayer[lk].push(sn);
+  }
+  const layerKeys = Object.keys(byLayer).map(Number).sort((a, b) => a - b);
+  for (const lk of layerKeys) {
+    byLayer[lk].sort((a, b) => (treeInfo.xLeft[a.id] || 0) - (treeInfo.xLeft[b.id] || 0));
+  }
+
+  const pos = {};
+  nodesLayer.innerHTML = snodes.map(sn => {
+    const x = treeInfo.xLeft[sn.id] || 0;
+    const y = (treeInfo.depth[sn.id] || 0) * (NODE_H + TREE_V_GAP);
+    pos[sn.id] = { x, y, h: NODE_H };
+    const isSel = state.drawerMode === 'strategy' && state.selectedStrategyId === sn.id;
+    const hasWarn = (sn.hot_ids || []).some(hid => hotById[hid] && hotById[hid].drift_status && hotById[hid].drift_status !== 'ok')
+      || (sn.cooled_keys || []).some(ck => cooledByKey[ck] && (cooledByKey[ck].successor || cooledByKey[ck].drift_status !== 'ok' || ['needs_revalidation', 'superseded'].includes(cooledByKey[ck].status)))
+      || Boolean(sn.plan && sn.plan.drift_status && sn.plan.drift_status !== 'ok');
+    const curTag = sn.is_current
+      ? '<span class="pill" style="background:rgba(20,184,166,.22);color:#5eead4;border-color:rgba(20,184,166,.5);font-size:10px;padding:0 5px">当前策略</span>'
+      : '';
+    const mechTag = sn.mechanism_id
+      ? `<span class="metric-chip" style="color:#5eead4;border-color:rgba(20,184,166,.35)">机制: ${esc(sn.mechanism_id)}</span>`
+      : '';
+    const planTag = sn.plan
+      ? '<span class="metric-chip">含 search-plan</span>'
+      : '';
+    const warnTag = hasWarn
+      ? '<span class="pill" style="background:rgba(245,158,11,.18);color:#fbbf24;border-color:rgba(245,158,11,.45);font-size:10px;padding:0 5px">⚠</span>'
+      : '';
+    const ports = '<span class="node-port port-in-tb"></span><span class="node-port port-out-tb"></span><span class="node-port port-in-lr"></span><span class="node-port port-out-lr"></span>';
+    return `<div class="node-card strategy-card ${sn.is_current ? 'current-strategy' : ''} ${isSel ? 'selected' : ''}"
+      style="left:${x}px;top:${y}px" data-strategy-id="${esc(sn.id)}">
+      ${ports}
+      <div class="node-head">
+        <span class="node-id" style="color:#5eead4">${esc(sn.id)} ${curTag} ${warnTag}</span>
+        <span class="status-badge ${statusClass(sn.status || 'open')}">${esc(sn.status || 'open')}</span>
+      </div>
+      <div class="node-title">${esc(sn.hypothesis || sn.id)}</div>
+      ${sn.scope ? `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;line-height:1.35">范围: ${esc(sn.scope)}</div>` : ''}
+      <div class="metric-row">${mechTag}${planTag}</div>
+      <div class="node-foot">
+        <span>候选 ${(sn.candidate_ids || []).length} · 独立Run ${(sn.standalone_run_ids || []).length}</span>
+        <span>Hot ${(sn.hot_ids || []).length} · Cooled ${(sn.cooled_keys || []).length}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  const cardsById = {};
+  nodesLayer.querySelectorAll('.strategy-card').forEach(el => {
+    const id = el.getAttribute('data-strategy-id');
+    if (!id) return;
+    cardsById[id] = el;
+    if (pos[id]) pos[id].h = el.offsetHeight || NODE_H;
+  });
+
+  let maxX = 800, maxY = 500;
+  let minX = Infinity, minY = Infinity, boundMaxX = -Infinity, boundMaxY = -Infinity;
+  let cursorY = 0;
+  for (const lk of layerKeys) {
+    let rowMaxH = NODE_H;
+    for (const sn of byLayer[lk]) {
+      const p = pos[sn.id];
+      p.y = cursorY;
+      if (cardsById[sn.id]) cardsById[sn.id].style.top = cursorY + 'px';
+      rowMaxH = Math.max(rowMaxH, p.h);
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      boundMaxX = Math.max(boundMaxX, p.x + NODE_W);
+      boundMaxY = Math.max(boundMaxY, p.y + p.h);
+      maxX = Math.max(maxX, p.x + NODE_W + 120);
+      maxY = Math.max(maxY, p.y + p.h + 120);
+    }
+    cursorY += rowMaxH + TREE_V_GAP;
+  }
+
+  let svgHtml = `<defs>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#14b8a6"/>
+    </marker>
+  </defs>`;
+  for (const e of stratEdges) {
+    const p1 = pos[e.source], p2 = pos[e.target];
+    if (!p1 || !p2) continue;
+    const x1 = p1.x + NODE_W / 2;
+    const y1 = p1.y + p1.h;
+    const x2 = p2.x + NODE_W / 2;
+    const y2 = p2.y;
+    const busY = y1 + Math.min(TREE_V_GAP * 0.44, (y2 - y1) * 0.44);
+    const d = roundedOrthogonalPath([[x1, y1], [x1, busY], [x2, busY], [x2, y2]], 9);
+    svgHtml += `<path class="edge-path" d="${d}" stroke="#14b8a6" stroke-width="2.2" fill="none" marker-end="url(#arr-teal)"/>`;
+    if (e.label && e.label !== 'branch') {
+      const lx = x2;
+      const ly = busY + (y2 - busY) * 0.5;
+      const bw = Math.min(180, Math.max(44, e.label.length * 7 + 14));
+      svgHtml += `<rect x="${lx - bw / 2}" y="${ly - 9}" width="${bw}" height="18" rx="4" fill="#0f172a" stroke="#14b8a6" stroke-opacity="0.55" stroke-width="1"/>`;
+      svgHtml += `<text class="edge-label" x="${lx}" y="${ly + 3.5}" text-anchor="middle" fill="#5eead4">${esc(e.label)}</text>`;
+    }
+  }
+  edgesSvg.setAttribute('width', maxX);
+  edgesSvg.setAttribute('height', maxY);
+  edgesSvg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`);
+  edgesSvg.innerHTML = svgHtml;
+  state.nodePos = pos;
+  state.bounds = isFinite(minX)
+    ? { minX, minY, maxX: boundMaxX, maxY: boundMaxY }
+    : { minX: 0, minY: 0, maxX, maxY };
+}
+
 function renderDag() {
+  if (state.dagMode === 'strategy' && ohData()) {
+    renderStrategyDag();
+    return;
+  }
   const nodesLayer = document.getElementById('nodes-layer');
   const edgesSvg = document.getElementById('edges-layer');
   const leaves = terminalLeaves();
@@ -1177,7 +1618,10 @@ function renderDag() {
   toggle.setAttribute('aria-pressed', String(state.foldLeaves));
   const attempts = visibleAttempts().filter(a => !state.foldLeaves || !leaves.has(a.id));
   if (!attempts.length) {
-    nodesLayer.innerHTML = '<div class="empty-state">暂无 Attempt 记录。</div>';
+    const oh = ohData();
+    nodesLayer.innerHTML = oh
+      ? '<div class="empty-state">当前项目尚无已登记候选。<button type="button" class="oh-chip-btn teal" style="margin-left:8px" onclick="switchDagMode(\'strategy\')">切换到策略树 →</button></div>'
+      : '<div class="empty-state">暂无 Attempt 记录。</div>';
     edgesSvg.innerHTML = '';
     return;
   }
@@ -1204,51 +1648,121 @@ function renderDag() {
   // Pass 1: render cards with provisional coordinates to measure real rendered heights.
   const pos = {};
   const multiActor = new Set(attempts.map(a => a.actor)).size > 1;
+  const ohDag = ohData();
+  const dagCmpGroups = (ohDag && Array.isArray(ohDag.comparison_groups)) ? ohDag.comparison_groups : [];
+  const hasCmpGroups = dagCmpGroups.length > 0;
+  const multiCmpGroups = dagCmpGroups.length > 1;
+  const candGroupTags = new Map();
+  const groupFastestMap = new Map();
+  for (const g of dagCmpGroups) {
+    for (const c of (g.candidates || [])) {
+      const arr = candGroupTags.get(c.candidate_id) || [];
+      arr.push(g.group_id);
+      candGroupTags.set(c.candidate_id, arr);
+    }
+    const win = g.fastest_verified_candidate_id;
+    if (win) {
+      const wins = groupFastestMap.get(win) || [];
+      wins.push(g.group_id);
+      groupFastestMap.set(win, wins);
+    }
+  }
   nodesLayer.innerHTML = attempts.map(att => {
     const x = treeInfo.xLeft[att.id] || 0;
     const y = (treeInfo.depth[att.id] || 0) * (NODE_H + TREE_V_GAP);
     pos[att.id] = { x, y, h: NODE_H };
     const st = att.status || 'running';
     const stats = att.stats || {};
-    const isBest = att.id === DAG.best_attempt_id;
+    const isBest = hasCmpGroups
+      ? groupFastestMap.has(att.id)
+      : (att.id === DAG.best_attempt_id);
+    const isPromoted = Boolean(DAG.promoted_attempt_id && att.id === DAG.promoted_attempt_id);
     const isSelectedDelivery = Boolean(DAG.selected_attempt_id && att.id === DAG.selected_attempt_id);
-    const isVerifiedBest = Boolean(DAG.best_verified_attempt_id && att.id === DAG.best_verified_attempt_id && DAG.best_verified_attempt_id !== DAG.best_attempt_id);
-    const isUnverifiedPerf = att.accuracy_status === 'unverified'
-      && (st === 'passed' || st === 'improved')
-      && (att.items || []).some(it => it.primitive === 'eval_perf');
+    const isVerifiedBest = !hasCmpGroups && Boolean(DAG.best_verified_attempt_id && att.id === DAG.best_verified_attempt_id && DAG.best_verified_attempt_id !== DAG.best_attempt_id);
+    const vs = att.verification_summary || {};
+    const isDiagOnly = att.evidence_quality === 'diagnostic' || att.evidence_quality === 'insufficient' || vs.perf_state === 'diagnostic_only';
+    const blkEvs = att.blocked_events || [];
+    const hasBlocked = blkEvs.length > 0 || st === 'blocked' || st === 'timeout' || att.evidence_quality === 'blocked';
+    const blkDur = vs.blocked_duration_s || stats.blocked_duration_s || 0;
+    const isUnverifiedPerf = (vs.accuracy_state === 'uncollected')
+      || (!vs.accuracy_state
+        && att.accuracy_status === 'unverified'
+        && (st === 'passed' || st === 'improved')
+        && (att.items || []).some(it => it.primitive === 'eval_perf'));
+    const isWeakAcc = vs.accuracy_state === 'insufficient' || vs.accuracy_state === 'diagnostic';
+    const isBlockedAcc = vs.accuracy_state === 'blocked' || vs.accuracy_state === 'timeout';
+    const isSkippedAcc = vs.accuracy_state === 'skipped'
+      && (st === 'passed' || st === 'improved' || ['measured_primary', 'diagnostic_only', 'measured_unranked'].includes(vs.perf_state));
+    const isInconclusiveAcc = vs.accuracy_state === 'inconclusive';
     const isSel = att.id === state.selectedId;
     const isDim = hl && !hl.has(att.id);
     const metrics = Object.entries(att.metrics || {}).slice(0, 3)
       .map(([k, v]) => `<span class="metric-chip">${esc(k)}: ${esc(fmtVal(v))}</span>`).join('');
-    const phaseEntries = Object.entries(att.phase_summary || {});
+    const emptyMetricTxt = vs.perf_state === 'failed'
+      ? '<span style="font-size:11px;color:#fca5a5">测速失败</span>'
+      : (vs.perf_state === 'skipped_after_failure'
+        ? '<span style="font-size:11px;color:#fca5a5">前置失败 · 跳过测速</span>'
+        : (vs.perf_state === 'blocked'
+          ? '<span style="font-size:11px;color:#fdba74">复测阻塞 / 超时</span>'
+          : '<span style="font-size:11px;color:var(--muted)">暂无指标</span>'));
+    const hasTimeline = (att.timeline || []).length > 0;
+    const phaseEntries = hasTimeline
+      ? Object.entries(att.measured_phase_summary != null ? att.measured_phase_summary : (att.phase_summary || {})).filter(([k]) => att.measured_phase_summary != null || k !== 'unattributed')
+      : [];
     const pTotal = phaseEntries.reduce((s, [, v]) => s + v, 0) || 1;
     const strip = phaseEntries.map(([k, v]) =>
-      `<div class="phase-seg" style="width:${(v / pTotal) * 100}%;background:${phaseColor(k)}" title="${esc(k)}: ${fmtDur(v)}"></div>`
+      `<div class="phase-seg" style="width:${(v / pTotal) * 100}%;background:${phaseColor(k)}" title="${esc(phaseLabel(k))}: ${fmtDur(v)}"></div>`
     ).join('');
     const actorTag = multiActor ? `<span class="pill" style="font-size:10px;padding:0 5px">${esc(att.actor)}</span>` : '';
+    const gTags = multiCmpGroups && candGroupTags.has(att.id)
+      ? candGroupTags.get(att.id).map(gid => `<span class="pill" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,.4)">${esc(gid)}</span>`).join(' ')
+      : '';
     const accInfo = att.accuracy_summary || {};
     const accTip = [accInfo.title, accInfo.detail, accInfo.target].filter(Boolean).join(' | ');
+    const promReason = (DAG.promoted_info && DAG.promoted_info.reason) ? DAG.promoted_info.reason : '';
+    const promTag = isPromoted
+      ? `<span class="pill" title="${esc(promReason)}" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ 协调者晋升</span>`
+      : '';
     const selTag = isSelectedDelivery
       ? '<span class="pill" style="background:rgba(59,130,246,.22);color:#93c5fd;border-color:rgba(59,130,246,.5);font-size:10px;padding:0 5px">交付版本</span>'
       : '';
+    const diagTag = isDiagOnly
+      ? `<span class="pill" title="${esc(att.evidence_quality_inferred ? '仅记录了非主指标（缺少主指标），属于诊断口径，不参与主指标最优排名' : '标记为诊断/证据不足口径，不可直接等同独占验收结果')}" style="background:rgba(245,158,11,.16);color:#fde68a;border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">仅诊断/证据不足</span>`
+      : '';
+    const blkTag = hasBlocked
+      ? `<span class="pill" title="${esc(att.blocked_reason || '等待设备/复测受阻或超时')}" style="background:rgba(249,115,22,.2);color:#fdba74;border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">⏱ ${blkDur > 0 ? '阻塞 ' + fmtDur(blkDur) : '阻塞/超时'}</span>`
+      : '';
     const accTag = isVerifiedBest
       ? `<span class="pill" title="${esc(accTip)}" style="background:rgba(16,185,129,.18);color:#34d399;border-color:rgba(16,185,129,.4);font-size:10px;padding:0 5px">✓ 已验证</span>`
-      : (isUnverifiedPerf
-        ? '<span class="pill" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">未校验</span>'
-        : '');
+      : (isWeakAcc
+        ? '<span class="pill" title="精度检查已标记为诊断/证据不足，不参与已验证最优排名" style="background:rgba(245,158,11,.16);color:#fde68a;border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">精度证据不足</span>'
+        : (isBlockedAcc
+          ? '<span class="pill" title="精度检查受阻或超时，尚未完成校验" style="background:rgba(249,115,22,.2);color:#fdba74;border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">精度阻塞/超时</span>'
+          : (isSkippedAcc
+            ? '<span class="pill" title="精度校验已跳过，该性能结果尚未通过正确性验证" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度已跳过</span>'
+            : (isInconclusiveAcc
+              ? '<span class="pill" title="已记录精度检查事件但结果未定" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度未定</span>'
+              : (isUnverifiedPerf
+                ? '<span class="pill" title="已有性能记录但未关联独立 eval_accuracy 事件（测了未录入或尚未校验）" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度未录入</span>'
+                : '')))));
+    const compTxt = stats.compile_telemetry_status === 'uncollected'
+      ? '编译 未采集'
+      : `编译 ${stats.compile_count || 0} 次`;
+    const stBadgeCls = (isDiagOnly && st === 'passed') ? 'st-diagnostic' : statusClass(st);
+    const stBadgeTxt = (isDiagOnly && st === 'passed') ? 'passed (诊断)' : st;
     const ports = '<span class="node-port port-in-tb"></span><span class="node-port port-out-tb"></span><span class="node-port port-in-lr"></span><span class="node-port port-out-lr"></span>';
     return `<div class="node-card ${isSel ? 'selected' : ''} ${isBest ? 'best-node' : ''} ${isDim ? 'dimmed' : ''}"
       style="left:${x}px;top:${y}px" data-attempt-id="${esc(att.id)}">
       ${ports}
       <div class="node-head">
-        <span class="node-id">${isBest ? '★ ' : ''}${esc(att.id)} ${actorTag} ${selTag} ${accTag}</span>
-        <span class="status-badge ${statusClass(st)}">${esc(st)}</span>
+        <span class="node-id" style="flex-wrap:wrap">${isBest ? '★ ' : ''}${esc(att.id)} ${gTags} ${actorTag} ${promTag} ${selTag} ${diagTag} ${blkTag} ${accTag}</span>
+        <span class="status-badge ${stBadgeCls}">${esc(stBadgeTxt)}</span>
       </div>
       <div class="node-title">${esc(displayTitle(att))}</div>
-      <div class="metric-row">${metrics || '<span style="font-size:11px;color:var(--muted)">暂无指标</span>'}</div>
+      <div class="metric-row">${metrics || emptyMetricTxt}</div>
       <div class="node-foot">
-        <span>编译 ${stats.compile_count || 0} 次 · 动作 ${stats.action_count || 0}</span>
-        <span>${(att.usage && att.usage.total_tokens > 0) ? fmtTokens(att.usage.total_tokens) + ' tok · ' : ''}${(att.timeline || []).length ? fmtDur(stats.total_duration_s || 0) : '未计时'}</span>
+        <span>${compTxt} · 动作 ${stats.action_count || 0}</span>
+        <span title="${hasTimeline ? '' : ((stats.wall_duration_s || 0) > 0 ? esc('未采集阶段计时，事件墙钟跨度约 ' + fmtDur(stats.wall_duration_s)) : '未采集阶段计时')}">${(att.usage && att.usage.total_tokens > 0) ? fmtTokens(att.usage.total_tokens) + ' tok · ' : ''}${hasTimeline ? fmtDur(measuredAttemptDur(att)) : '未计时'}</span>
       </div>
       <div class="phase-strip">${strip}</div>
     </div>`;
@@ -1592,10 +2106,21 @@ function renderItemCard(it) {
         return href ? `<a class="artifact-link" href="${esc(href)}" target="_blank" rel="noopener">${lbl} ↗</a>` : `<code>${lbl}</code>`;
       }).join(' ')}</div>`
     : '';
-  return `<div class="item-card" style="border-left-color:${cs.color}">
+  const eqBadge = it.evidence_quality
+    ? `<span class="pill" style="font-size:10px;padding:0 5px;color:${it.evidence_quality === 'exclusive' ? '#34d399' : '#fde68a'};border-color:${it.evidence_quality === 'exclusive' ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.45)'}">${esc(it.evidence_quality)}</span>`
+    : '';
+  const roleBadge = (it.role === 'reference' || it.role === 'control')
+    ? `<span class="pill" title="作为基线对照复测的 span，不覆盖本尝试自身指标与结论" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,0.4)">对照复测</span>`
+    : '';
+  const caseBadge = it.case
+    ? `<span class="pill" style="font-size:10px;padding:0 5px;color:#cbd5e1;border-color:rgba(148,163,184,0.35)">${esc(it.case)}</span>`
+    : '';
+  const supBadge = it.superseded ? '<span class="pill" style="color:var(--muted);border-color:rgba(148,163,184,0.35)">已修订覆盖</span>' : '';
+  const supStyle = it.superseded ? ';opacity:0.62' : '';
+  return `<div class="item-card" style="border-left-color:${cs.color}${supStyle}">
     <div class="item-top">
       <span class="prim-badge" style="background:${cs.bg};color:${cs.color};border:1px solid ${cs.border}" title="${esc(it.primitive_label || it.primitive)}">${esc(it.primitive || 'custom')}</span>
-      <div style="display:flex;gap:6px;align-items:center">${trigHtml}${dur}<span class="status-badge ${statusClass(it.status)}">${esc(it.status || 'ok')}</span></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${roleBadge}${caseBadge}${eqBadge}${supBadge}${trigHtml}${dur}<span class="status-badge ${statusClass(it.status)}">${esc(it.status || 'ok')}</span></div>
     </div>
     <div class="item-title">${esc(it.title)}</div>
     ${target}${detail}
@@ -1605,9 +2130,277 @@ function renderItemCard(it) {
   </div>`;
 }
 
+function renderHotCardHtml(hot, highlightNodeId) {
+  const revs = hot.revisions || [];
+  const latest = revs[revs.length - 1] || {};
+  const hasWarn = hot.drift_status && hot.drift_status !== 'ok';
+  const nodesHtml = (hot.all_nodes || hot.nodes || []).map(nid =>
+    `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(nid)}" style="${nid === highlightNodeId ? 'box-shadow:0 0 0 1px #5eead4' : ''}">${esc(nid)}</button>`
+  ).join(' ');
+  const evCandsHtml = (hot.evidence_candidate_ids || []).length
+    ? `<div class="oh-kv-row" style="margin-top:4px"><span class="oh-kv-key">证据指向候选:</span><span class="oh-kv-val">${hot.evidence_candidate_ids.map(cid => `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(cid)}">${esc(cid)}</button>`).join(' ')}</span></div>`
+    : '';
+  const revsHtml = revs.map(r => {
+    const rWarn = r.drift_status && r.drift_status !== 'ok'
+      ? `<div class="oh-warn-box">⚠ ${esc(r.drift_status === 'missing' ? '源文件缺失' : '摘要漂移')}（保留上次已验证内容 · 检查于 ${esc(fmtShortIso(r.checked_at))}）：${esc(r.drift_error || '')}</div>`
+      : '';
+    const snaps = (r.evidence_snapshots || []).map(sp => {
+      const okTag = sp.verified ? '<span style="color:#34d399">✓</span>' : '<span style="color:#fbbf24">⚠ 漂移</span>';
+      return `<div style="font-size:11px;color:var(--muted)">${okTag} <code>${esc(sp.path)}</code></div>`;
+    }).join('');
+    const srcs = (r.evidence_sources || []).map(s => `<code>${esc(s)}</code>`).join(' ');
+    return `<div class="oh-rev-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+        <span style="font-weight:700;font-size:11.5px;color:#e2e8f0">r${esc(r.revision)} · ${esc(r.kind || 'observation')}</span>
+        <span style="font-size:10.5px;color:var(--muted)">策略: ${esc((r.nodes || []).join(', ') || '-')}</span>
+      </div>
+      <div style="font-size:12px;color:var(--text-bright);line-height:1.5;white-space:pre-wrap">${esc(r.statement || '')}</div>
+      ${r.applicability ? `<div class="item-meta"><b>适用条件:</b> ${esc(r.applicability)}</div>` : ''}
+      ${r.limitations ? `<div class="item-meta"><b>局限/边界:</b> ${esc(r.limitations)}</div>` : ''}
+      ${srcs ? `<div class="item-meta"><b>原始证据路径:</b> ${srcs}</div>` : ''}
+      ${snaps}
+      ${rWarn}
+    </div>`;
+  }).join('');
+  return `<div class="oh-kb-card ${hasWarn ? 'has-warn' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+      <span style="font-weight:700;color:#5eead4">Hot ${esc(hot.id)} (最新 r${esc(hot.latest_revision || revs.length)})</span>
+      <span class="pill" style="font-size:10.5px;${hasWarn ? 'color:#fbbf24;border-color:rgba(245,158,11,.45)' : 'color:#cbd5e1'}">${esc(hot.readiness_label || '待审阅')}</span>
+    </div>
+    <div class="oh-kv-row"><span class="oh-kv-key">关联策略:</span><span class="oh-kv-val">${nodesHtml || '-'}</span></div>
+    ${evCandsHtml}
+    ${revs.length > 1
+      ? `<details open><summary style="cursor:pointer;font-size:11px;color:var(--muted);margin-top:6px">共 ${revs.length} 个修订版本</summary>${revsHtml}</details>`
+      : revsHtml}
+  </div>`;
+}
+
+function renderCooledCardHtml(c) {
+  const succs = Array.isArray(c.successors) && c.successors.length ? c.successors : (c.successor ? [c.successor] : []);
+  const hasWarn = Boolean(succs.length || (c.drift_status && c.drift_status !== 'ok') || ['needs_revalidation', 'superseded'].includes(c.status));
+  const rev = c.review || {};
+  const prov = c.provenance || {};
+  const succWarn = succs.length
+    ? succs.map(s => `<div class="oh-warn-box">⚠ 截至上次同步（${esc(fmtShortIso(c.checked_at))}）：该版本已被后继 <code>${esc(s.version)}</code> 标记为 <b>${esc(s.status)}</b>${s.reason ? ' — ' + esc(s.reason) : ''}</div>`).join('')
+    : (['needs_revalidation', 'superseded'].includes(c.status)
+      ? `<div class="oh-warn-box">⚠ 截至上次同步（${esc(fmtShortIso(c.checked_at))}）：当前状态为 <b>${esc(c.status)}</b></div>`
+      : '');
+  const driftWarn = (c.drift_status && c.drift_status !== 'ok')
+    ? `<div class="oh-warn-box">⚠ 源文件${esc(c.drift_status === 'missing' ? '缺失' : '漂移')}（保留上次已验证内容 · 检查于 ${esc(fmtShortIso(c.checked_at))}）：${esc(c.drift_error || '')}</div>`
+    : '';
+  return `<div class="oh-kb-card cooled ${hasWarn ? 'has-warn' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+      <span style="font-weight:700;color:#c4b5fd">Cooled ${esc(c.id)}${c.version ? ' · ' + esc(c.version) : ''}</span>
+      <span class="status-badge ${c.status === 'active' && !succs.length ? 'st-passed' : 'st-parked'}">${esc(succs.length ? succs[0].status : (c.status || 'active'))}</span>
+    </div>
+    ${c.reason ? `<div class="item-meta"><b>绑定理由:</b> ${esc(c.reason)}</div>` : ''}
+    ${c.statement ? `<div style="font-size:12px;color:var(--text-bright);margin-top:4px;line-height:1.5">${esc(c.statement)}</div>` : ''}
+    ${c.applicability ? `<div class="item-meta"><b>适用条件:</b> ${esc(c.applicability)}</div>` : ''}
+    ${c.limitations ? `<div class="item-meta"><b>局限/边界:</b> ${esc(c.limitations)}</div>` : ''}
+    ${c.evidence_summary ? `<div class="item-meta"><b>独立复核摘要:</b> ${esc(c.evidence_summary)}</div>` : ''}
+    ${rev.reviewer ? `<div class="item-meta"><b>人工审批:</b> ${esc(rev.reviewer)} · ${esc(rev.reviewed_at || '')}${rev.delivery ? ' · delivery=' + esc(rev.delivery) : ''}${c.approval_sha256 ? ' · approval_sha=' + esc(String(c.approval_sha256).slice(0, 12)) : ''}</div>` : ''}
+    ${prov.hot_id ? `<div class="item-meta"><b>来源 Hot:</b> ${esc(prov.hot_id)} r${esc(prov.revision || '')}${prov.operator ? ' (' + esc(prov.operator) + ')' : ''}</div>` : ''}
+    <div class="item-meta"><b>文件:</b> <code>${esc(c.path)}</code></div>
+    ${succWarn}${driftWarn}
+  </div>`;
+}
+
+function renderStrategyDrawer(sn) {
+  const drawer = document.getElementById('detail-drawer');
+  const resizer = document.getElementById('drawer-resizer');
+  const oh = ohData();
+  if (!sn || !oh) {
+    drawer.classList.add('hidden');
+    if (resizer) resizer.classList.add('hidden');
+    return;
+  }
+  drawer.classList.remove('hidden');
+  if (resizer) resizer.classList.remove('hidden');
+  drawer.style.width = state.drawerWidth + 'px';
+
+  document.getElementById('drawer-title').textContent = `策略 ${sn.id}: ${sn.hypothesis || sn.id}`;
+  const stEl = document.getElementById('drawer-status');
+  if (stEl) {
+    stEl.textContent = sn.status || 'open';
+    stEl.className = `status-badge ${statusClass(sn.status || 'open')}`;
+  }
+  const subParts = [
+    sn.parent ? `父策略: ${sn.parent}` : '根策略',
+    sn.mechanism_id ? `机制: ${sn.mechanism_id}` : null,
+    sn.is_current ? '当前活跃策略' : null,
+  ].filter(Boolean);
+  document.getElementById('drawer-sub').textContent = subParts.join(' · ');
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'none';
+
+  const body = document.getElementById('drawer-body');
+  const kn = oh.knowledge || {};
+  const attById = Object.fromEntries((DAG.attempts || []).map(a => [a.id, a]));
+  const srunById = Object.fromEntries((oh.standalone_runs || []).map(r => [r.run_id, r]));
+  const hotById = Object.fromEntries((kn.hot || []).map(h => [h.id, h]));
+  const cooledByKey = Object.fromEntries((kn.cooled || []).map(c => [c.key, c]));
+
+  let html = '';
+  // 1. Strategy overview & search-plan@1
+  const plan = sn.plan;
+  const planHtml = plan ? `
+    <div class="oh-kv-grid" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
+      <div class="oh-kv-row"><span class="oh-kv-key">机制 ID:</span><span class="oh-kv-val"><code>${esc(plan.mechanism_id || sn.mechanism_id || '')}</code></span></div>
+      ${plan.expected ? `<div class="oh-kv-row"><span class="oh-kv-key">预期收益:</span><span class="oh-kv-val">${esc(plan.expected)}</span></div>` : ''}
+      ${plan.falsifier ? `<div class="oh-kv-row"><span class="oh-kv-key">证伪条件:</span><span class="oh-kv-val" style="color:#fca5a5">${esc(plan.falsifier)}</span></div>` : ''}
+      ${plan.keep ? `<div class="oh-kv-row"><span class="oh-kv-key">保留条件:</span><span class="oh-kv-val" style="color:#6ee7b7">${esc(plan.keep)}</span></div>` : ''}
+      ${plan.discard ? `<div class="oh-kv-row"><span class="oh-kv-key">放弃条件:</span><span class="oh-kv-val" style="color:#fcd34d">${esc(plan.discard)}</span></div>` : ''}
+      ${plan.simplification ? `<div class="oh-kv-row"><span class="oh-kv-key">简化判断:</span><span class="oh-kv-val">${esc(plan.simplification)}</span></div>` : ''}
+      ${plan.changed_conditions ? `<div class="oh-kv-row"><span class="oh-kv-key">条件变化:</span><span class="oh-kv-val">${esc(plan.changed_conditions)}</span></div>` : ''}
+      ${(plan.prior_nodes || []).length ? `<div class="oh-kv-row"><span class="oh-kv-key">前置策略:</span><span class="oh-kv-val">${plan.prior_nodes.map(pid => `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(pid)}">${esc(pid)}</button>`).join(' ')}</span></div>` : ''}
+      ${plan.drift_status && plan.drift_status !== 'ok' ? `<div class="oh-warn-box">⚠ 计划文件漂移（${esc(fmtShortIso(plan.checked_at))}）：${esc(plan.drift_error || '')}</div>` : ''}
+    </div>` : '';
+  const selReasons = (sn.select_reasons || []).map(sr => `<div class="item-meta">· ${esc(sr.reason)}${sr.at ? ' (' + esc(fmtShortIso(sr.at)) + ')' : ''}</div>`).join('');
+  html += `<div class="section">
+    <div class="section-title"><span>策略定位与机制契约</span>${sn.parent ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(sn.parent)}">↑ 父策略 ${esc(sn.parent)}</button>` : ''}</div>
+    <div class="oh-kv-grid">
+      <div class="oh-kv-row"><span class="oh-kv-key">核心假设:</span><span class="oh-kv-val">${esc(sn.hypothesis || '-')}</span></div>
+      ${sn.scope ? `<div class="oh-kv-row"><span class="oh-kv-key">适用范围:</span><span class="oh-kv-val">${esc(sn.scope)}</span></div>` : ''}
+      ${sn.status_reason ? `<div class="oh-kv-row"><span class="oh-kv-key">状态说明:</span><span class="oh-kv-val">${esc(sn.status_reason)}</span></div>` : ''}
+    </div>
+    ${selReasons ? `<div style="margin-top:6px"><div style="font-size:11px;color:var(--muted);font-weight:600">选择切换理由:</div>${selReasons}</div>` : ''}
+    ${planHtml}
+  </div>`;
+
+  // 2. Candidates under this strategy
+  const cids = sn.candidate_ids || [];
+  const candRows = cids.map(cid => {
+    const a = attById[cid];
+    if (!a) return `<div class="item-card"><div class="item-title">${esc(cid)}</div></div>`;
+    const mChips = Object.entries(a.metrics || {}).slice(0, 2).map(([k, v]) => `<span class="metric-chip">${esc(k)}: ${esc(fmtVal(v))}</span>`).join(' ');
+    const prom = DAG.promoted_attempt_id === cid ? '<span class="pill" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ 协调者晋升</span>' : '';
+    return `<div class="item-card" data-jump-attempt="${esc(cid)}" style="cursor:pointer;border-left-color:#3b82f6">
+      <div class="item-top">
+        <span style="font-weight:700;color:#93c5fd">${esc(cid)} ${prom}</span>
+        <span class="status-badge ${statusClass(a.status)}">${esc(a.status || 'ok')}</span>
+      </div>
+      <div class="item-title">${esc(displayTitle(a))}</div>
+      ${mChips ? `<div class="metric-row" style="margin-top:4px;margin-bottom:2px">${mChips}</div>` : ''}
+      ${a.summary ? `<div class="item-meta">${esc(a.summary)}</div>` : ''}
+    </div>`;
+  }).join('');
+  html += `<div class="section">
+    <div class="section-title"><span>该策略下的候选版本（点击查看代码与测量）</span><span>${cids.length} 个</span></div>
+    ${candRows || '<div style="font-size:12px;color:var(--muted)">该策略下尚无已登记候选。</div>'}
+  </div>`;
+
+  // 3. Standalone runs under this strategy
+  const rids = sn.standalone_run_ids || [];
+  const runRows = rids.map(rid => {
+    const r = srunById[rid];
+    if (!r) return '';
+    const inCand = r.input_candidate_id
+      ? `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(r.input_candidate_id)}">基于候选 ${esc(r.input_candidate_id)}</button>`
+      : '<span class="pill" style="font-size:10px;padding:0 5px">无绑定候选</span>';
+    const arts = (r.artifacts || []).map(a => {
+      const href = a && a.snapshot ? artifactHref(a.snapshot) : null;
+      const lbl = esc(a.label || a.path);
+      return href ? `<a class="artifact-link" href="${esc(href)}" target="_blank" rel="noopener">${lbl} ↗</a>` : `<code>${lbl}</code>`;
+    }).join(' ');
+    return `<div class="item-card" style="border-left-color:#60a5fa">
+      <div class="item-top">
+        <span class="prim-badge" style="background:rgba(96,165,250,0.14);color:#93c5fd;border:1px solid rgba(96,165,250,0.35)">${esc(r.stage)}${r.operation ? ' / ' + esc(r.operation) : ''}</span>
+        <div style="display:flex;gap:5px;align-items:center">${inCand}<span class="status-badge ${statusClass(r.status)}">${esc(r.disposition ? 'closed:' + r.disposition : r.status)}</span></div>
+      </div>
+      <div class="item-title">${esc(r.run_id)}</div>
+      ${r.summary ? `<div class="item-meta" style="white-space:pre-wrap;line-height:1.45">${esc(r.summary)}</div>` : ''}
+      ${r.task_path ? `<div class="item-meta">TASK: <code>${esc(r.task_path)}</code>${r.result_path ? ' · RESULT: <code>' + esc(r.result_path) + '</code>' : ''}</div>` : ''}
+      ${arts ? `<div class="item-meta">产物: ${arts}</div>` : ''}
+    </div>`;
+  }).join('');
+  html += `<div class="section">
+    <div class="section-title"><span>独立 Run（分析 / 维护 / 关闭 / 进行中）</span><span>${rids.length} 条</span></div>
+    ${runRows || '<div style="font-size:12px;color:var(--muted)">该策略下暂无独立 Run。</div>'}
+  </div>`;
+
+  // 4. Hot knowledge revisions linked to this strategy
+  const hids = sn.hot_ids || [];
+  const hotHtml = hids.map(hid => hotById[hid] ? renderHotCardHtml(hotById[hid], sn.id) : '').join('');
+  html += `<div class="section">
+    <div class="section-title"><span>关联的 Hot 知识修订</span><span>${hids.length} 条</span></div>
+    ${hotHtml || '<div style="font-size:12px;color:var(--muted)">该策略尚未关联 Hot 知识。</div>'}
+  </div>`;
+
+  // 5. Cooled knowledge citations bound to this strategy
+  const ckeys = sn.cooled_keys || [];
+  const cooledHtml = ckeys.map(ck => cooledByKey[ck] ? renderCooledCardHtml(cooledByKey[ck]) : '').join('');
+  html += `<div class="section">
+    <div class="section-title"><span>引用的 Cooled 沉淀知识</span><span>${ckeys.length} 条</span></div>
+    ${cooledHtml || '<div style="font-size:12px;color:var(--muted)">该策略未引用外部 Cooled 知识。</div>'}
+  </div>`;
+
+  body.innerHTML = html;
+}
+
+function renderWarningsDrawer() {
+  const drawer = document.getElementById('detail-drawer');
+  const resizer = document.getElementById('drawer-resizer');
+  const oh = ohData();
+  if (!oh) return;
+  drawer.classList.remove('hidden');
+  if (resizer) resizer.classList.remove('hidden');
+  drawer.style.width = state.drawerWidth + 'px';
+
+  const kn = oh.knowledge || {};
+  const warns = kn.warnings || [];
+  document.getElementById('drawer-title').textContent = `知识失效与漂移提醒 (${warns.length})`;
+  const stEl = document.getElementById('drawer-status');
+  if (stEl) {
+    stEl.textContent = warns.length ? 'warning' : 'ok';
+    stEl.className = `status-badge ${warns.length ? 'st-parked' : 'st-passed'}`;
+  }
+  document.getElementById('drawer-sub').textContent = `截至上次同步 ${fmtShortIso(kn.checked_at)}（离线视图不实时轮询源目录）`;
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'none';
+
+  const body = document.getElementById('drawer-body');
+  if (!warns.length) {
+    body.innerHTML = '<div class="section"><div style="color:#34d399;font-size:12px">截至上次同步，所有已引用知识与计划文件均通过校验。</div></div>';
+    return;
+  }
+  body.innerHTML = `<div class="section">
+    <div class="section-title"><span>告警列表（保留上次已验证内容）</span><span>${warns.length} 条</span></div>
+    ${warns.map(w => {
+      const nids = w.search_node_ids || (w.search_node_id ? [w.search_node_id] : []);
+      const jump = nids.map(nid => `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(nid)}">查看策略 ${esc(nid)}</button>`).join(' ');
+      return `<div class="oh-kb-card has-warn">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+          <span style="font-weight:700;color:#fbbf24">${esc(w.kind || 'warning')}</span>
+          <span style="font-size:10.5px;color:var(--muted)">${esc(fmtShortIso(w.checked_at))}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-bright);line-height:1.45">${esc(w.message || '')}</div>
+        ${w.target ? `<div class="item-meta">目标: <code>${esc(w.target)}</code></div>` : ''}
+        ${jump ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${jump}</div>` : ''}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
 function renderDrawer() {
   const drawer = document.getElementById('detail-drawer');
   const resizer = document.getElementById('drawer-resizer');
+  if (state.drawerMode === 'warnings' && ohData()) {
+    renderWarningsDrawer();
+    return;
+  }
+  if (state.drawerMode === 'strategy' && ohData()) {
+    const sn = (ohData().strategy_nodes || []).find(n => n.id === state.selectedStrategyId);
+    const hideInAltView = state.view !== 'dag' && !state.drawerForcedInAltView;
+    if (!sn || hideInAltView) {
+      drawer.classList.add('hidden');
+      if (resizer) resizer.classList.add('hidden');
+      return;
+    }
+    renderStrategyDrawer(sn);
+    return;
+  }
+  const tabsBar = drawer.querySelector('.drawer-tabs');
+  if (tabsBar) tabsBar.style.display = 'flex';
   const att = (DAG.attempts || []).find(a => a.id === state.selectedId);
   const hideInAltView = state.view !== 'dag' && !state.drawerForcedInAltView;
   if (!att || hideInAltView) {
@@ -1656,7 +2449,13 @@ function renderDrawer() {
     let html = '';
     const hasCodeFiles = (cc.files || []).length > 0;
     const hasCodeNotes = (cc.notes || []).some(n => (n.detail || '').trim());
-    if (att.hypothesis || att.summary || att.abandon_reason || hasCodeFiles) {
+    const isPromotedAtt = Boolean(DAG.promoted_attempt_id && DAG.promoted_attempt_id === att.id);
+    const promInfo = isPromotedAtt ? (DAG.promoted_info || {}) : null;
+    const oh = ohData();
+    const parentStrat = oh ? (oh.strategy_nodes || []).find(n => (n.candidate_ids || []).includes(att.id)) : null;
+    const vs = att.verification_summary || {};
+    const blkEvs = att.blocked_events || [];
+    if (att.hypothesis || att.summary || att.abandon_reason || att.blocked_reason || blkEvs.length || vs.accuracy_state || hasCodeFiles || promInfo || parentStrat) {
       const cmpLabel = cc.comparison_label || cc.base_attempt_id;
       const codeBtn = hasCodeFiles
         ? `<button type="button" class="code-shortcut" data-switch-tab="code">
@@ -1664,19 +2463,96 @@ function renderDrawer() {
             <span style="color:#93c5fd;font-weight:600">查看代码与 Diff →</span>
           </button>`
         : '';
+      const promRow = promInfo
+        ? `<div class="overview-row" style="color:#c4b5fd"><b>协调者晋升依据:</b> ${esc(promInfo.reason || '已晋升')}${promInfo.run_id ? ` <span style="color:var(--muted)">(run: ${esc(promInfo.run_id)})</span>` : ''}</div>`
+        : '';
+      const stratBtn = parentStrat
+        ? `<div class="overview-row"><span class="overview-label">所属策略:</span><button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(parentStrat.id)}">${esc(parentStrat.id)}${parentStrat.mechanism_id ? ' · ' + esc(parentStrat.mechanism_id) : ''} →</button></div>`
+        : '';
+      const accMap = {
+        passed: '✓ 精度已验',
+        failed: '✗ 精度失败',
+        insufficient: '⚠ 精度证据不足',
+        diagnostic: '⚠ 精度仅诊断',
+        blocked: '⏱ 精度阻塞',
+        timeout: '⏱ 精度超时',
+        skipped: '精度已跳过',
+        inconclusive: '⚠ 精度未定',
+        uncollected: '⚠ 精度未录入独立事件',
+        not_run: '精度未测',
+      };
+      const perfMap = {
+        measured_primary: '✓ 主指标已测',
+        measured_unranked: '已测（无排名指标）',
+        diagnostic_only: '⚠ 仅诊断口径 / 证据不足',
+        blocked: '⏱ 复测阻塞 / 超时',
+        failed: '✗ 测速失败',
+        skipped_after_failure: '前置失败 · 跳过测速',
+        not_run: '性能未测',
+      };
+      const compMap = { collected: `编译 ${(att.stats || {}).compile_count || 0} 次`, uncollected: '编译未采集', none: '无编译记录' };
+      const accPillStyle = vs.accuracy_state === 'passed'
+        ? 'color:#34d399;border-color:rgba(16,185,129,.4)'
+        : (vs.accuracy_state === 'failed'
+          ? 'color:#f87171;border-color:rgba(239,68,68,.4)'
+          : (vs.accuracy_state === 'blocked' || vs.accuracy_state === 'timeout'
+            ? 'color:#fdba74;border-color:rgba(249,115,22,.45)'
+            : (['uncollected', 'insufficient', 'diagnostic', 'inconclusive'].includes(vs.accuracy_state)
+              ? 'color:#fbbf24;border-color:rgba(245,158,11,.4)'
+              : '')));
+      const perfPillStyle = vs.perf_state === 'measured_primary'
+        ? 'color:#34d399;border-color:rgba(16,185,129,.4)'
+        : (vs.perf_state === 'failed'
+          ? 'color:#f87171;border-color:rgba(239,68,68,.4)'
+          : (vs.perf_state === 'diagnostic_only'
+            ? 'color:#fde68a;border-color:rgba(245,158,11,.42)'
+            : (vs.perf_state === 'blocked' ? 'color:#fdba74;border-color:rgba(249,115,22,.45)' : '')));
+      const verChips = (vs.accuracy_state || vs.perf_state)
+        ? `<div class="overview-row" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+            <span class="overview-label">证据状态:</span>
+            <span class="pill" style="${accPillStyle}">${esc(accMap[vs.accuracy_state] || vs.accuracy_state || '-')}</span>
+            <span class="pill" style="${perfPillStyle}">${esc(perfMap[vs.perf_state] || vs.perf_state || '-')}</span>
+            ${vs.compile_telemetry_status ? `<span class="pill">${esc(compMap[vs.compile_telemetry_status] || vs.compile_telemetry_status)}</span>` : ''}
+          </div>`
+        : '';
+      const blkRows = (blkEvs.length || att.blocked_reason)
+        ? `<div class="oh-warn-box" style="margin-top:6px">
+            <b>⏱ 阻塞 / 超时记录${vs.blocked_duration_s > 0 ? ` (${esc(fmtDur(vs.blocked_duration_s))})` : ''}:</b>
+            ${att.blocked_reason ? `<div>${esc(att.blocked_reason)}</div>` : ''}
+            ${blkEvs.map(b => `<div style="font-size:11px;margin-top:3px">• [${esc(b.status)}] ${esc(b.title)}${b.duration_s != null ? ` (${esc(fmtDur(b.duration_s))})` : ''}${b.error ? ` — ${esc(b.error)}` : ''}</div>`).join('')}
+          </div>`
+        : '';
       html += `<div class="section">
         <div class="section-title">优化概览</div>
+        ${stratBtn}
+        ${verChips}
         ${att.hypothesis ? `<div class="overview-row"><span class="overview-label">优化思路:</span>${esc(att.hypothesis)}</div>` : ''}
         ${att.summary ? `<div class="overview-row"><span class="overview-label">实测结果:</span>${esc(att.summary)}</div>` : ''}
+        ${promRow}
+        ${blkRows}
         ${att.abandon_reason ? `<div class="overview-row" style="color:var(--fail)"><b>放弃原因:</b> ${esc(att.abandon_reason)}</div>` : ''}
         ${codeBtn}
       </div>`;
     }
+    if (oh) {
+      const evHots = ((oh.knowledge || {}).hot || []).filter(h => (h.evidence_candidate_ids || []).includes(att.id));
+      if (evHots.length) {
+        html += `<div class="section">
+          <div class="section-title"><span>以本候选产物为证据的 Hot 知识</span><span>${evHots.length} 条</span></div>
+          ${evHots.map(h => renderHotCardHtml(h, parentStrat ? parentStrat.id : null)).join('')}
+        </div>`;
+      }
+    }
     if (Array.isArray(att.measurements) && att.measurements.length) {
       const msrc = att.measurements_source || {};
       const msrcTxt = msrc.item_id ? ` · ${esc(msrc.item_id)}` : '';
+      const candGroups = oh ? (oh.comparison_groups || []).filter(g => (g.candidates || []).some(c => c.candidate_id === att.id)) : [];
+      const cmpBtns = candGroups.map(g =>
+        `<button type="button" class="oh-chip-btn teal" data-open-matrix-group="${esc(g.group_id)}">同口径矩阵 (${esc(g.group_id)} · ${(g.candidates || []).length} 候选) →</button>`
+      ).join(' ');
       html += `<div class="section">
         <div class="section-title"><span>多形状 / 细粒度测量</span><span>${att.measurements.length} 行${msrcTxt}</span></div>
+        ${cmpBtns ? `<div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">${cmpBtns}</div>` : ''}
         ${renderMeasurementsTable(att.measurements, (DAG.meta || {}).primary_metric)}
       </div>`;
     }
@@ -1762,18 +2638,166 @@ function renderDrawer() {
       </button>${panel}</div>`;
     }
 
+    function extractSpanCase(it) {
+      if (it.case) return String(it.case);
+      const t = String(it.title || '').trim();
+      const prim = String(it.primitive || '').trim();
+      if (prim) {
+        const parts = t.split(/\s+/);
+        const idx = parts.indexOf(prim);
+        if (idx >= 0 && idx + 1 < parts.length) {
+          const tail = parts.slice(idx + 1).filter(p => !/^\d{4}-\d{2}-\d{2}T/.test(p));
+          if (tail.length) return tail.join(' ');
+        }
+      }
+      return t || it.id || 'span';
+    }
+
+    function renderBatchSpanGroup(groupKey, groupItems) {
+      const isOpen = Boolean(state.activeSingleRun[groupKey]);
+      const prim = groupItems[0].primitive || 'eval_perf';
+      const cs = catStyle(groupItems[0].category);
+      const isRef = groupItems.every(x => x.role === 'reference' || x.role === 'control');
+      const totalDur = groupItems.reduce((s, x) => s + (typeof x.duration_s === 'number' ? x.duration_s : 0), 0);
+      const passCnt = groupItems.filter(x => ['pass', 'passed', 'improved', 'ok'].includes(String(x.status || '').toLowerCase())).length;
+      const failCnt = groupItems.filter(x => ['fail', 'failed', 'error'].includes(String(x.status || '').toLowerCase())).length;
+      const blkCnt = groupItems.filter(x => ['blocked', 'timeout'].includes(String(x.status || '').toLowerCase())).length;
+
+      const byCase = new Map();
+      for (const it of groupItems) {
+        const ck = extractSpanCase(it);
+        if (!byCase.has(ck)) {
+          byCase.set(ck, { caseName: ck, count: 0, passed: 0, failed: 0, blocked: 0, durSum: 0, durCount: 0, lastStatus: '', lastMetrics: null, lastError: '' });
+        }
+        const row = byCase.get(ck);
+        row.count += 1;
+        const sl = String(it.status || 'ok').toLowerCase();
+        row.lastStatus = it.status || 'ok';
+        if (['pass', 'passed', 'improved', 'ok'].includes(sl)) row.passed += 1;
+        else if (['fail', 'failed', 'error'].includes(sl)) row.failed += 1;
+        else if (['blocked', 'timeout'].includes(sl)) row.blocked += 1;
+        if (typeof it.duration_s === 'number' && Number.isFinite(it.duration_s)) {
+          row.durSum += it.duration_s;
+          row.durCount += 1;
+        }
+        if (it.metrics && Object.keys(it.metrics).length) row.lastMetrics = it.metrics;
+        if (it.error) row.lastError = it.error;
+      }
+      const caseRows = Array.from(byCase.values());
+      const refChip = isRef
+        ? '<span class="pill" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,0.4)">对照复测</span>'
+        : '';
+      let statusChip = `<span class="pill" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.32)">${passCnt}/${groupItems.length} passed</span>`;
+      if (failCnt > 0) {
+        statusChip = `<span class="status-badge st-failed">${failCnt} failed · ${passCnt} passed</span>`;
+      } else if (blkCnt > 0) {
+        statusChip = `<span class="status-badge st-timeout">${blkCnt} blocked/timeout</span>`;
+      }
+      const hintParts = [`${caseRows.length} case`];
+      if (totalDur > 0) hintParts.push(fmtDur(totalDur));
+      const hint = hintParts.join(' · ');
+
+      let panel = '';
+      if (isOpen) {
+        const tableRows = caseRows.map(r => {
+          const avgTxt = r.durCount > 0 ? `${fmtDur(r.durSum)}${r.durCount > 1 ? ` (均值 ${fmtDur(r.durSum / r.durCount)})` : ''}` : '-';
+          const metricTxt = r.lastMetrics
+            ? Object.entries(r.lastMetrics).slice(0, 3).map(([k, v]) => `${esc(k)}=${esc(fmtVal(v))}`).join(', ')
+            : (r.lastError ? `<span style="color:#fca5a5">${esc(r.lastError.slice(0, 80))}</span>` : '<span style="color:var(--muted)">-</span>');
+          const stTxt = r.failed > 0 ? `${r.failed} failed` : (r.blocked > 0 ? `${r.blocked} blocked` : `${r.passed}/${r.count} passed`);
+          const stCls = r.failed > 0 ? 'st-failed' : (r.blocked > 0 ? 'st-timeout' : 'st-passed');
+          return `<tr>
+            <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${esc(r.caseName)}</td>
+            <td style="text-align:right">${r.count}</td>
+            <td><span class="status-badge ${stCls}" style="font-size:10px">${esc(stTxt)}</span></td>
+            <td style="text-align:right">${esc(avgTxt)}</td>
+            <td>${metricTxt}</td>
+          </tr>`;
+        }).join('');
+        panel = `<div class="iter-panel">
+          <div class="iter-panel-head"><span>${esc(prim)} 批量执行汇总 · ${groupItems.length} 条 span / ${caseRows.length} 个 case</span><span>点击上方胶囊收起</span></div>
+          <div style="overflow-x:auto;margin-bottom:8px">
+            <table class="meas-table">
+              <thead><tr><th>Case</th><th style="text-align:right">次数</th><th>状态</th><th style="text-align:right">耗时</th><th>指标 / 异常</th></tr></thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+          </div>
+          <details><summary style="cursor:pointer;font-size:11.5px;color:var(--muted)">展开全部 ${groupItems.length} 条原始 span 卡片</summary><div style="margin-top:6px">${groupItems.map(renderItemCard).join('')}</div></details>
+        </div>`;
+      }
+      return `<div style="margin-bottom:8px"><button type="button" class="single-run-pill ${isOpen ? 'active' : ''}" data-single-run="${esc(groupKey)}" title="点击展开/收起按 case 折叠的批量 span 汇总">
+        <span class="single-run-left">
+          <span class="prim-badge" style="background:${cs.bg};color:${cs.color};border:1px solid ${cs.border}">${esc(prim)} ×${groupItems.length}</span>
+          ${refChip}${statusChip}
+        </span>
+        <span class="single-run-right"><span>${esc(hint)}</span><span class="expand-caret">▾</span></span>
+      </button>${panel}</div>`;
+    }
+
     const renderedBlocks = new Set();
     let flowHtml = '';
-    const allItems = att.items || [];
+    const allItems = (att.items || []).filter(it => !it.superseded);
+    const supersededItems = (att.items || []).filter(it => it.superseded);
     let ungroupedRun = [];
     let groupIdx = 0;
 
+    function isBatchSpanItem(it) {
+      if (!it || it.kind !== 'result') return false;
+      if (it.case) return true;
+      const prim = String(it.primitive || '').trim();
+      if (!['compile', 'eval_accuracy', 'eval_perf'].includes(prim)) return false;
+      const parts = String(it.title || '').trim().split(/\s+/);
+      const idx = parts.indexOf(prim);
+      return idx >= 0 && idx + 1 < parts.length;
+    }
+
     function flushUngrouped() {
       if (!ungroupedRun.length) return;
-      groupIdx += 1;
-      const gKey = `${att.id}::grp::${groupIdx}`;
-      const label = summarizeStepGroupLabel(ungroupedRun);
-      flowHtml += ungroupedRun.length === 1 ? renderItemCard(ungroupedRun[0]) : renderStepGroupPill(gKey, ungroupedRun, label);
+      // Split out consecutive runs of >=4 case-bearing result items with the same primitive & role
+      // into folded per-case summary tables; ordinary actions/evidence stay in normal step groups.
+      const segments = [];
+      let curNonBatch = [];
+      let i = 0;
+      while (i < ungroupedRun.length) {
+        if (!isBatchSpanItem(ungroupedRun[i])) {
+          curNonBatch.push(ungroupedRun[i]);
+          i += 1;
+          continue;
+        }
+        const prim = ungroupedRun[i].primitive || 'custom';
+        const isRef = ungroupedRun[i].role === 'reference' || ungroupedRun[i].role === 'control';
+        let j = i + 1;
+        while (
+          j < ungroupedRun.length
+          && isBatchSpanItem(ungroupedRun[j])
+          && (ungroupedRun[j].primitive || 'custom') === prim
+          && (ungroupedRun[j].role === 'reference' || ungroupedRun[j].role === 'control') === isRef
+        ) {
+          j += 1;
+        }
+        if (j - i >= 4) {
+          if (curNonBatch.length) {
+            segments.push({ batch: false, items: curNonBatch });
+            curNonBatch = [];
+          }
+          segments.push({ batch: true, items: ungroupedRun.slice(i, j) });
+        } else {
+          for (let k = i; k < j; k += 1) curNonBatch.push(ungroupedRun[k]);
+        }
+        i = j;
+      }
+      if (curNonBatch.length) segments.push({ batch: false, items: curNonBatch });
+
+      for (const seg of segments) {
+        groupIdx += 1;
+        const gKey = `${att.id}::grp::${groupIdx}`;
+        if (seg.batch) {
+          flowHtml += renderBatchSpanGroup(gKey, seg.items);
+        } else {
+          const label = summarizeStepGroupLabel(seg.items);
+          flowHtml += seg.items.length === 1 ? renderItemCard(seg.items[0]) : renderStepGroupPill(gKey, seg.items, label);
+        }
+      }
       ungroupedRun = [];
     }
 
@@ -1800,7 +2824,10 @@ function renderDrawer() {
     if (allItems.some(it => it.primitive === 'eval_perf') && !allItems.some(it => it.primitive === 'eval_accuracy')) {
       flowHtml += '<div class="item-meta">此尝试未关联独立的正确性检查记录。</div>';
     }
-    html += `<div class="section"><div class="section-title"><span>执行步骤</span><span>${allItems.length} 项</span></div>${flowHtml || '<div style="color:var(--muted)">暂无内部记录</div>'}</div>`;
+    const supSection = supersededItems.length
+      ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:11.5px;color:var(--muted)">历史修订记录（已覆盖 ${supersededItems.length} 项）</summary><div style="margin-top:6px">${supersededItems.map(renderItemCard).join('')}</div></details>`
+      : '';
+    html += `<div class="section"><div class="section-title"><span>执行步骤</span><span>${allItems.length} 项</span></div>${flowHtml || '<div style="color:var(--muted)">暂无内部记录</div>'}${supSection}</div>`;
     body.innerHTML = html;
   } else if (state.drawerTab === 'code') {
     const cc = att.code_changes || { files: [], notes: [], total_added: 0, total_removed: 0 };
@@ -1831,12 +2858,13 @@ function renderDrawer() {
         const hasSrc = Boolean(f.content);
         const defaultMode = (f.status === 'modified' || f.status === 'git_diff' || (hasDiff && !hasSrc)) ? 'diff' : 'source';
         const curMode = state.codeFileMode[fKey] || defaultMode;
+        const crossSuffix = (f.cross_path && f.base_path) ? ` (${esc(f.base_path)})` : '';
         const stBadge = f.status === 'modified' && (f.base_label || f.base_attempt_id)
-          ? `<span class="pill">vs ${esc(f.base_label || f.base_attempt_id)}</span>`
+          ? `<span class="pill">vs ${esc(f.base_label || f.base_attempt_id)}${crossSuffix}</span>`
           : (f.status === 'added'
             ? '<span class="pill" style="color:#86efac;border-color:rgba(16,185,129,0.4)">新增 / 基线源码</span>'
             : (f.status === 'unchanged'
-              ? `<span class="pill">与 ${esc(f.base_label || f.base_attempt_id || '父节点')} 一致</span>`
+              ? `<span class="pill">与 ${esc(f.base_label || f.base_attempt_id || '父节点')}${crossSuffix} 一致</span>`
               : `<span class="pill">vs ${esc(f.base_label || 'git HEAD')}</span>`));
         const modeBtns = (hasDiff && hasSrc)
           ? `<button type="button" class="code-mode-btn ${curMode === 'diff' ? 'active' : ''}" data-code-mode="${esc(fKey)}" data-mode-val="diff">查看 Diff</button>
@@ -1869,21 +2897,41 @@ function renderDrawer() {
       <div class="section"><div class="section-title"><span>优化思路与改动解读</span><span>对照下方代码</span></div>${noteHtml}</div>
       <div class="section"><div class="section-title"><span>源码与父子差异</span><span>${files.length} 个文件 · +${cc.total_added || 0} / -${cc.total_removed || 0}</span></div>${filesHtml}</div>`;
   } else if (state.drawerTab === 'timing') {
-    const ps = Object.entries(att.phase_summary || {}).sort((a, b) => b[1] - a[1]);
-    const total = ps.reduce((s, [, v]) => s + v, 0) || 1;
-    const bars = ps.map(([k, v]) => `
-      <div class="bar-row" title="${esc(k)}">
-        <span style="font-weight:600">${esc(phaseLabel(k))}</span>
-        <div class="bar-track"><div class="bar-fill" style="width:${(v / total) * 100}%;background:${phaseColor(k)}"></div></div>
-        <span style="text-align:right;font-family:monospace">${fmtDur(v)} (${((v / total) * 100).toFixed(0)}%)</span>
-      </div>`).join('');
+    const hasTl = (att.timeline || []).length > 0;
+    const stats = att.stats || {};
+    const measSrc = att.measured_phase_summary != null
+      ? att.measured_phase_summary
+      : Object.fromEntries(Object.entries(att.phase_summary || {}).filter(([k]) => k !== 'unattributed'));
+    const psMeas = Object.entries(measSrc).sort((a, b) => b[1] - a[1]);
+    const unattrVal = stats.unattributed_duration_s != null
+      ? stats.unattributed_duration_s
+      : ((att.phase_summary || {}).unattributed || 0);
+    const wallVal = stats.wall_duration_s || 0;
+    let phaseHtml = '';
+    if (!hasTl) {
+      const estNote = wallVal > 0
+        ? `事件墙钟跨度约 <b>${esc(fmtDur(wallVal))}</b>（仅反映创建到记录结果的墙钟间隔，未采集真实阶段耗时，不计入实测分布）。`
+        : '未采集显式阶段计时（运行时使用 <code>agent-trace run</code> 或 <code>phase start/end</code> / <code>ingest-spans</code>）。';
+      phaseHtml = `<div style="font-size:12px;color:var(--muted);line-height:1.5">该尝试未采集显式阶段计时（时间线为空）。${estNote}</div>`;
+    } else {
+      const measTot = psMeas.reduce((s, [, v]) => s + v, 0) || 1;
+      phaseHtml = psMeas.map(([k, v]) => `
+        <div class="bar-row" title="${esc(k)}">
+          <span style="font-weight:600">${esc(phaseLabel(k))}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${(v / measTot) * 100}%;background:${phaseColor(k)}"></div></div>
+          <span style="text-align:right;font-family:monospace">${fmtDur(v)} (${((v / measTot) * 100).toFixed(0)}%)</span>
+        </div>`).join('');
+      if (unattrVal > 0) {
+        phaseHtml += `<div style="margin-top:6px;font-size:11px;color:var(--muted)">另有阶段间未归类间隔: <b>${esc(fmtDur(unattrVal))}</b>（已与实测阶段分开统计）</div>`;
+      }
+    }
     const tl = (att.timeline || []).map(sp => `
       <div class="item-card" style="border-left-color:${sp.color}">
         <div class="item-top"><span style="font-weight:700" title="${esc(sp.phase)}">${esc(phaseLabel(sp.phase))}</span><div style="display:flex;gap:4px;align-items:center">${sp.open ? '<span class="pill">进行中</span>' : ''}<span class="pill">${fmtDur(sp.duration_s)}</span></div></div>
         <div class="item-meta">${esc(sp.label)} (${esc(sp.source)})</div>
       </div>`).join('');
     body.innerHTML = `
-      <div class="section"><div class="section-title"><span>阶段耗时分布</span><span>${timingCoverage([att])}</span></div>${bars || '<div style="color:var(--muted)">暂无阶段计时数据</div>'}</div>
+      <div class="section"><div class="section-title"><span>阶段耗时分布</span><span>${timingCoverage([att])}</span></div>${phaseHtml || '<div style="color:var(--muted)">暂无阶段计时数据</div>'}</div>
       <div class="section"><div class="section-title">计时时间线</div>${tl || '<div style="color:var(--muted)">暂无时间线事件</div>'}</div>`;
   } else if (state.drawerTab === 'links') {
     const allMerged = mergeParallelEdges(DAG.edges || []);
@@ -2440,7 +3488,7 @@ function renderTimeline(opts) {
   const rowsHtml = rows.map(({ att, spans }) => {
     const isBest = att.id === DAG.best_attempt_id;
     const isSel = att.id === state.selectedId;
-    const dur = (att.stats || {}).total_duration_s || 0;
+    const dur = measuredAttemptDur(att);
     const barsHtml = spans.map(sp => {
       const x1 = timeToX(sp.startMs);
       const x2 = timeToX(sp.endMs);
@@ -2532,25 +3580,57 @@ function renderTimeline(opts) {
 function renderProfiling() {
   const el = document.getElementById('profiling-view');
   const gp = DAG.global_profiling || {};
-  const entries = Object.entries(gp.by_phase || {});
-  const total = gp.total_s || 1;
+  const measuredMap = gp.measured_by_phase != null
+    ? gp.measured_by_phase
+    : Object.fromEntries(Object.entries(gp.by_phase || {}).filter(([k]) => k !== 'unattributed'));
+  const entries = Object.entries(measuredMap);
+  const measuredTotal = gp.measured_total_s != null
+    ? Number(gp.measured_total_s || 0)
+    : entries.reduce((s, [, v]) => s + Number(v || 0), 0);
+  const totalDenom = measuredTotal || 1;
   const globalBars = entries.map(([k, v]) => `
     <div class="bar-row" title="${esc(k)}">
       <span style="font-weight:600">${esc(phaseLabel(k))}</span>
-      <div class="bar-track"><div class="bar-fill" style="width:${(v / total) * 100}%;background:${phaseColor(k)}"></div></div>
-      <span style="text-align:right;font-family:monospace">${fmtDur(v)} (${((v / total) * 100).toFixed(1)}%)</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${(v / totalDenom) * 100}%;background:${phaseColor(k)}"></div></div>
+      <span style="text-align:right;font-family:monospace">${fmtDur(v)} (${((v / totalDenom) * 100).toFixed(1)}%)</span>
     </div>`).join('');
 
-  const maxAttDur = Math.max(0.01, ...(DAG.attempts || []).map(a => (a.stats || {}).total_duration_s || 0));
+  const unattrNotes = [];
+  if ((gp.unattributed_timed_attempts_s || 0) > 0) {
+    unattrNotes.push(`已计时尝试的阶段间未归类间隔: <b>${esc(fmtDur(gp.unattributed_timed_attempts_s))}</b>`);
+  }
+  if ((gp.unattributed_untimed_attempts_s || 0) > 0) {
+    const uCnt = gp.untimed_attempt_count || (DAG.attempts || []).filter(a => !(a.timeline || []).length).length;
+    unattrNotes.push(`${uCnt} 个未计时尝试的推断活跃间隔 ≈ <b>${esc(fmtDur(gp.unattributed_untimed_attempts_s))}</b>（已排除长停顿与重叠时段，不计入实测阶段占比）`);
+  }
+  const unattrFoot = unattrNotes.length
+    ? `<div style="margin-top:8px;padding:7px 10px;border-radius:6px;background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.2);font-size:11.5px;color:var(--muted);line-height:1.45">${unattrNotes.join(' · ')}</div>`
+    : '';
+
+  const maxAttDur = Math.max(0.01, ...(DAG.attempts || []).map(measuredAttemptDur));
   const perAttempt = (DAG.attempts || []).map(att => {
-    const dur = (att.stats || {}).total_duration_s || 0;
-    const segs = Object.entries(att.phase_summary || {}).map(([k, v]) =>
-      `<div style="width:${(v / maxAttDur) * 100}%;background:${phaseColor(k)}" title="${esc(k)}: ${fmtDur(v)}"></div>`
-    ).join('');
+    const hasTl = (att.timeline || []).length > 0;
+    const stats = att.stats || {};
+    const measDur = measuredAttemptDur(att);
+    const unattrDur = stats.unattributed_duration_s != null
+      ? stats.unattributed_duration_s
+      : ((att.phase_summary || {}).unattributed || 0);
+    const wallDur = stats.wall_duration_s || 0;
+    const measPhases = att.measured_phase_summary != null
+      ? Object.entries(att.measured_phase_summary)
+      : Object.entries(att.phase_summary || {}).filter(([k]) => k !== 'unattributed');
+    const segs = hasTl
+      ? measPhases
+          .map(([k, v]) => `<div style="width:${(v / maxAttDur) * 100}%;background:${phaseColor(k)}" title="${esc(phaseLabel(k))}: ${fmtDur(v)}"></div>`)
+          .join('')
+      : '';
+    const durLabel = hasTl
+      ? (fmtDur(measDur) + (unattrDur > 0 ? ` (+未归类 ${fmtDur(unattrDur)})` : ''))
+      : ('未计时' + (wallDur > 0 ? ` · 墙钟跨度≈${fmtDur(wallDur)}` : ''));
     return `<div style="margin-bottom:10px;cursor:pointer" data-attempt-id="${esc(att.id)}" data-switch-dag="1">
       <div style="display:flex;justify-content:space-between;margin-bottom:3px">
         <span><b>${esc(att.id)}</b>: ${esc(displayTitle(att))}</span>
-        <span style="font-family:monospace">${(att.timeline || []).length ? fmtDur(dur) : '未计时'}</span>
+        <span style="font-family:monospace;color:${hasTl ? 'var(--text)' : 'var(--muted)'}">${esc(durLabel)}</span>
       </div>
       <div class="stack-bar">${segs}</div>
     </div>`;
@@ -2585,8 +3665,9 @@ function renderProfiling() {
   el.innerHTML = `
     ${tokenSection}
     <div class="section" style="margin-bottom:16px">
-      <div class="section-title"><span>全局阶段耗时分布</span><span>${timingCoverage(DAG.attempts || [])}</span></div>
-      ${globalBars || '<div class="empty-state">暂无阶段计时数据</div>'}
+      <div class="section-title"><span>全局实测阶段耗时分布</span><span>${timingCoverage(DAG.attempts || [])}</span></div>
+      ${globalBars || '<div class="empty-state">暂无显式阶段计时数据</div>'}
+      ${unattrFoot}
     </div>
     <div class="section">
       <div class="section-title">各次尝试耗时对比（点击跳转至 DAG 节点）</div>
@@ -2594,8 +3675,43 @@ function renderProfiling() {
     </div>`;
 }
 
+function switchDagMode(mode) {
+  if (!ohData()) return;
+  state.dagMode = mode === 'strategy' ? 'strategy' : 'candidate';
+  if (state.dagMode === 'strategy') {
+    state.drawerMode = 'strategy';
+    const snodes = ohData().strategy_nodes || [];
+    if (!state.selectedStrategyId || !snodes.some(n => n.id === state.selectedStrategyId)) {
+      state.selectedStrategyId = (ohData().project && ohData().project.current_node) || (snodes[0] && snodes[0].id) || null;
+    }
+  } else {
+    state.drawerMode = 'attempt';
+    if (!state.selectedId) state.selectedId = defaultSelectedAttemptId();
+  }
+  renderAll();
+  fitToView();
+}
+
+function selectStrategy(nid, focus) {
+  if (!ohData()) return;
+  if (state.view !== 'dag') switchView('dag');
+  state.dagMode = 'strategy';
+  state.drawerMode = 'strategy';
+  state.selectedStrategyId = nid;
+  renderAll();
+  if (focus) focusAttempt(nid);
+}
+
+function openWarningsDrawer() {
+  if (!ohData()) return;
+  state.drawerMode = 'warnings';
+  if (state.view !== 'dag') state.drawerForcedInAltView = true;
+  renderDrawer();
+}
+
 function selectAttempt(id) {
   if (state.foldLeaves && terminalLeaves().has(id)) state.foldLeaves = false;
+  state.drawerMode = 'attempt';
   state.selectedId = id;
   if (state.view !== 'dag') state.drawerForcedInAltView = true;
   renderDag();
@@ -2617,8 +3733,13 @@ function focusAttempt(id) {
 }
 
 function closeDrawer() {
-  if (state.view !== 'dag') {
+  if (state.drawerMode === 'warnings') {
+    state.drawerMode = state.dagMode === 'strategy' ? 'strategy' : 'attempt';
     state.drawerForcedInAltView = false;
+  } else if (state.view !== 'dag') {
+    state.drawerForcedInAltView = false;
+  } else if (state.drawerMode === 'strategy') {
+    state.selectedStrategyId = null;
   } else {
     state.selectedId = null;
   }
@@ -2627,18 +3748,207 @@ function closeDrawer() {
   if (state.view === 'timeline') renderTimeline();
 }
 
+function renderMatrix() {
+  const el = document.getElementById('matrix-view');
+  if (!el) return;
+  const oh = ohData();
+  const groups = (oh && Array.isArray(oh.comparison_groups)) ? oh.comparison_groups : [];
+  if (!groups.length) {
+    el.innerHTML = '<div class="empty-state">暂无带比较契约的候选评测数据。</div>';
+    return;
+  }
+
+  const isoBanner = groups.length > 1
+    ? `<div class="mx-banner">检测到 <b>${groups.length} 个不同的 comparison_identity 口径组</b>（例如 case 集合、统计量 mean/median、输入摘要或 backend/metric 不同），已严格分表隔离，禁止跨组直接对比数值；页头“最快”已按组标注。</div>`
+    : '';
+
+  const cardsHtml = groups.map(g => {
+    const cases = g.cases || [];
+    const cands = g.candidates || [];
+    const attInputs = g.attested_inputs || {};
+    const inpParts = Object.entries(attInputs).map(([k, v]) =>
+      `<span><b>${esc(k)}:</b> <code>${esc(v.path)}</code> (${esc(v.sha256 || '')})</span>`
+    ).join('');
+    const headBadges = [
+      `<span class="oh-chip primary">${esc(g.group_id)}</span>`,
+      `<span class="oh-chip" title="${esc(g.comparison_identity)}">comparison: ${esc(String(g.comparison_identity || '').slice(0, 12))}</span>`,
+      `<span class="oh-chip">${esc(g.backend || 'unknown')} · ${esc(g.metric || '')}</span>`,
+      `<span class="oh-chip">冻结统计量: ${esc(g.statistic || '-')}</span>`,
+      `<span class="oh-chip">${esc(g.performance_kind || '')}</span>`,
+      g.comparable_contract ? '' : '<span class="oh-chip warn">legacy/未绑定完整契约</span>',
+    ].filter(Boolean).join(' ');
+
+    const thCases = cases.map(cs => {
+      const lim = cs.max_latency_ms != null ? `≤ ${esc(fmtVal(cs.max_latency_ms))} ms` : '无阈值';
+      const ms = cs.min_samples != null ? `n≥${esc(cs.min_samples)}` : '';
+      const outs = (cs.outputs || []).length ? `输出: ${esc(cs.outputs.join(','))}` : '';
+      return `<th>
+        <div>${esc(cs.id)}</div>
+        <div style="font-weight:400;font-size:10px;color:var(--muted)">${lim}${ms ? ' · ' + ms : ''}${outs ? '<br>' + outs : ''}</div>
+      </th>`;
+    }).join('');
+
+    const rowsHtml = cands.map(c => {
+      const isVerifiedFastest = Boolean(g.fastest_verified_candidate_id && c.candidate_id === g.fastest_verified_candidate_id);
+      const isRawOnlyFastest = Boolean(!isVerifiedFastest && g.fastest_candidate_id && c.candidate_id === g.fastest_candidate_id);
+      const isProm = Boolean(c.promoted);
+      const recs = c.device_receipts || [];
+      const devRecs = recs.filter(r => r.has_device_receipt);
+      const isDevRecOk = r => (
+        r.device_identity_ok === true
+        && r.device_conflicts_valid === true
+        && r.device_status === 'released'
+        && r.device_conflicts === 0
+        && r.device_exits_ok === true
+      );
+      const badDevRec = devRecs.find(r => !isDevRecOk(r));
+      const badDevReason = badDevRec
+        ? (badDevRec.device_identity_ok !== true
+          ? (badDevRec.device_status || 'identity_mismatch')
+          : (badDevRec.device_conflicts_valid !== true
+            ? 'malformed_conflicts'
+            : (badDevRec.device_conflicts > 0
+              ? `conflicts:${badDevRec.device_conflicts}`
+              : (badDevRec.device_exits_ok !== true
+                ? 'nonzero_exit'
+                : (badDevRec.device_status || '异常')))))
+        : '';
+      const recBadge = devRecs.length
+        ? (!badDevRec
+          ? `<span class="pill" style="font-size:10px;padding:0 5px;color:#34d399;border-color:rgba(16,185,129,.4)">✓ device_receipt (${devRecs.length})</span>`
+          : `<span class="pill" style="font-size:10px;padding:0 5px;color:#fbbf24;border-color:rgba(245,158,11,.45)">⚠ device_receipt (${esc(badDevReason)})</span>`)
+        : (recs.length
+          ? `<span class="pill" style="font-size:10px;padding:0 5px">回执 ${recs.length} (${esc(recs[0].backend || g.backend || '')})</span>`
+          : '<span class="pill" style="font-size:10px;padding:0 5px;color:var(--muted)">未附回执</span>');
+      const aggTxt = c.aggregate_metric != null
+        ? `<div class="mx-cell-stat">${esc(fmtVal(c.aggregate_metric))}</div><div class="mx-cell-jitter">${esc(g.statistic)} (${esc(g.metric)})</div>`
+        : '<div style="font-size:11px;color:var(--muted)">不完整 · 省略排名</div>';
+
+      const caseTds = cases.map(cs => {
+        const cell = (c.cases || {})[cs.id];
+        if (!cell) return '<td style="color:var(--muted);font-size:11px">未测</td>';
+        const outEntries = Object.entries(cell.outputs || {});
+        const missOuts = cell.missing_outputs || [];
+        const outPills = [
+          ...outEntries.map(([ok, ov]) => {
+            if (ov === true) return `<span class="mx-out ok">✓ ${esc(ok)}</span>`;
+            if (ov === false) return `<span class="mx-out fail">✗ ${esc(ok)}</span>`;
+            const lbl = ov == null ? '未判定' : String(ov);
+            return `<span class="mx-out miss">? ${esc(ok)}: ${esc(lbl)}</span>`;
+          }),
+          ...missOuts.map(mo => `<span class="mx-out miss">缺 ${esc(mo)}</span>`),
+        ].join('');
+        let perfHtml = '';
+        if (cell.stat_value != null) {
+          const threshHit = cell.max_latency_ms != null;
+          const threshFail = cell.threshold_passed === false;
+          const samplesFail = cell.samples_sufficient === false;
+          const okPerf = cell.perf_passed !== false;
+          const statColor = (threshHit || samplesFail) ? (okPerf ? '#6ee7b7' : '#fca5a5') : 'var(--text-bright)';
+          let threshTag = '';
+          if (threshHit) {
+            if (threshFail) {
+              threshTag = `<span style="font-size:10px;margin-left:4px;color:#f87171">✗ >${esc(fmtVal(cell.max_latency_ms))}</span>`;
+            } else if (samplesFail) {
+              threshTag = `<span style="font-size:10px;margin-left:4px;color:#fbbf24">✗ 样本不足</span>`;
+            } else {
+              threshTag = `<span style="font-size:10px;margin-left:4px;color:#34d399">✓</span>`;
+            }
+          } else if (samplesFail) {
+            threshTag = `<span style="font-size:10px;margin-left:4px;color:#fbbf24">✗ 样本不足</span>`;
+          }
+          const jitter = (cell.min_ms != null && cell.max_ms != null)
+            ? `<div class="mx-cell-jitter">波动 ${esc(fmtVal(cell.min_ms))}–${esc(fmtVal(cell.max_ms))} · n=${esc(cell.samples)}${samplesFail ? ' (样本不足)' : ''}</div>`
+            : '';
+          let deltaHtml = '';
+          if (cell.delta_vs_parent_pct != null && c.parent_candidate) {
+            const sign = cell.delta_vs_parent_pct > 0 ? '+' : '';
+            const cls = cell.delta_vs_parent_pct === 0 ? '' : (cell.regressed_vs_parent ? 'bad' : 'good');
+            deltaHtml = `<div><span class="mx-delta ${cls}">${sign}${esc(cell.delta_vs_parent_pct)}% vs ${esc(c.parent_candidate)}</span></div>`;
+          }
+          perfHtml = `<div class="mx-cell-stat" style="color:${statColor}">${esc(fmtVal(cell.stat_value))}${threshTag}</div>${jitter}${deltaHtml}`;
+        } else if (g.performance_kind !== 'none') {
+          perfHtml = '<div style="font-size:11px;color:var(--muted)">无性能样本</div>';
+        }
+        const failCellBg = (cell.accuracy_passed === false || cell.perf_passed === false)
+          ? 'background:rgba(239,68,68,0.08)'
+          : (cell.regressed_vs_parent ? 'background:rgba(245,158,11,0.07)' : '');
+        return `<td style="${failCellBg}">${outPills ? `<div class="mx-outs">${outPills}</div>` : ''}${perfHtml}</td>`;
+      }).join('');
+
+      return `<tr class="mx-row">
+        <td>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <button type="button" class="oh-chip-btn" data-jump-attempt="${esc(c.candidate_id)}">${isVerifiedFastest ? '★ ' : ''}${esc(c.candidate_id)}</button>
+            ${isProm ? '<span class="pill" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ 协调者晋升</span>' : ''}
+            ${isVerifiedFastest ? `<span class="pill best" style="font-size:10px;padding:0 5px">${esc(g.group_id)} 最快(达标)</span>` : ''}
+            ${isRawOnlyFastest ? `<span class="pill" style="font-size:10px;padding:0 5px;color:#fbbf24;border-color:rgba(245,158,11,.45)">${esc(g.group_id)} 原始最快(未达标)</span>` : ''}
+          </div>
+          <div style="font-size:10.5px;color:var(--muted);margin-top:3px">
+            策略 ${esc(c.search_node_id || '-')} · run <code>${esc(c.run_id)}</code>${c.latest_run_id && c.latest_run_id !== c.run_id ? ` (另有更新 run <code>${esc(c.latest_run_id)}</code>)` : ''}${c.parent_candidate ? ' · ← ' + esc(c.parent_candidate) : ''}
+          </div>
+          ${isProm && c.promotion_reason ? `<div style="font-size:11px;color:#c4b5fd;margin-top:3px">晋升依据: ${esc(c.promotion_reason)}</div>` : ''}
+        </td>
+        <td>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">
+            <span class="status-badge ${statusClass(c.accuracy_status)}">acc:${esc(c.accuracy_status)}</span>
+            <span class="status-badge ${statusClass(c.performance_status)}">perf:${esc(c.performance_status)}</span>
+          </div>
+          <div>${recBadge}</div>
+        </td>
+        <td>${aggTxt}</td>
+        ${caseTds}
+      </tr>`;
+    }).join('');
+
+    return `<div class="mx-group" id="mx-group-${esc(g.group_id)}">
+      <div class="mx-group-head">
+        <div class="oh-bar-group">${headBadges}</div>
+        <div style="font-size:11px;color:var(--muted)">${g.comparable_contract
+          ? `${cands.length} 个同口径候选 · 阈值严格按冻结 ${esc(g.statistic || '-')} 判定`
+          : `${cands.length} 条无冻结比较契约记录（仅展示原始数据，不参与排名或父子回退对比）`}</div>
+      </div>
+      <div class="mx-attested">
+        ${inpParts || '<span>未登记独立环境/协议输入快照</span>'}
+        <span style="margin-left:auto;color:#94a3b8">注：comparison_identity 不含物理设备编号；具体设备回执见各候选状态列。</span>
+      </div>
+      <div class="mx-scroll">
+        <table class="mx-table">
+          <thead>
+            <tr>
+              <th>候选 / 晋升理由</th>
+              <th>验收状态 &amp; 回执凭证</th>
+              <th>综合成绩</th>
+              ${thCases}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = isoBanner + cardsHtml;
+}
+
 function switchView(v) {
   state.view = v;
   state.drawerForcedInAltView = false;
   document.getElementById('tab-dag').classList.toggle('active', v === 'dag');
   document.getElementById('tab-timeline').classList.toggle('active', v === 'timeline');
   document.getElementById('tab-prof').classList.toggle('active', v === 'profiling');
+  const tabMx = document.getElementById('tab-matrix');
+  if (tabMx) tabMx.classList.toggle('active', v === 'matrix');
   document.getElementById('dag-viewport').style.display = v === 'dag' ? 'block' : 'none';
   document.getElementById('timeline-view').classList.toggle('hidden', v !== 'timeline');
   document.getElementById('profiling-view').classList.toggle('hidden', v !== 'profiling');
+  const mxEl = document.getElementById('matrix-view');
+  if (mxEl) mxEl.classList.toggle('hidden', v !== 'matrix');
+  renderOhBar();
   renderDrawer();
   if (v === 'timeline') renderTimeline();
   if (v === 'profiling') renderProfiling();
+  if (v === 'matrix') renderMatrix();
 }
 
 function switchDrawerTab(t) {
@@ -2899,13 +4209,30 @@ window.addEventListener('keyup', e => {
   if (e.code === 'Space') { state.spaceDown = false; vp.style.cursor = ''; }
 });
 
-// Delegated click & double-click handlers for attempt selection (avoids inline JS interpolation / XSS)
+// Delegated click & double-click handlers for attempt / strategy selection (avoids inline JS interpolation / XSS)
+const ohBarEl = document.getElementById('oh-bar');
+if (ohBarEl) {
+  ohBarEl.addEventListener('click', e => {
+    const warnBtn = e.target.closest('[data-open-warnings]');
+    if (warnBtn) { openWarningsDrawer(); return; }
+    const stratBtn = e.target.closest('[data-strategy-id]');
+    if (stratBtn) { selectStrategy(stratBtn.getAttribute('data-strategy-id'), true); }
+  });
+}
 document.getElementById('nodes-layer').addEventListener('click', e => {
   if (state.spaceDown) return;
+  const stratCard = e.target.closest('[data-strategy-id]');
+  if (stratCard) { selectStrategy(stratCard.getAttribute('data-strategy-id'), false); return; }
   const card = e.target.closest('[data-attempt-id]');
   if (card) selectAttempt(card.getAttribute('data-attempt-id'));
 });
 document.getElementById('nodes-layer').addEventListener('dblclick', e => {
+  const stratCard = e.target.closest('[data-strategy-id]');
+  if (stratCard) {
+    const nid = stratCard.getAttribute('data-strategy-id');
+    selectStrategy(nid, true);
+    return;
+  }
   const card = e.target.closest('[data-attempt-id]');
   if (card) {
     const id = card.getAttribute('data-attempt-id');
@@ -2914,6 +4241,29 @@ document.getElementById('nodes-layer').addEventListener('dblclick', e => {
   }
 });
 document.getElementById('drawer-body').addEventListener('click', e => {
+  const stratJump = e.target.closest('[data-strategy-id]');
+  if (stratJump) {
+    selectStrategy(stratJump.getAttribute('data-strategy-id'), true);
+    return;
+  }
+  const mxJump = e.target.closest('[data-open-matrix-group]');
+  if (mxJump) {
+    const gid = mxJump.getAttribute('data-open-matrix-group');
+    switchView('matrix');
+    const grpEl = gid ? document.getElementById('mx-group-' + gid) : null;
+    if (grpEl && typeof grpEl.scrollIntoView === 'function') grpEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  const candJump = e.target.closest('[data-jump-attempt]');
+  if (candJump) {
+    const cid = candJump.getAttribute('data-jump-attempt');
+    if (state.view !== 'dag') switchView('dag');
+    state.dagMode = 'candidate';
+    selectAttempt(cid);
+    renderOhBar();
+    focusAttempt(cid);
+    return;
+  }
   const tabBtn = e.target.closest('[data-switch-tab]');
   if (tabBtn) {
     switchDrawerTab(tabBtn.getAttribute('data-switch-tab'));
@@ -3102,6 +4452,20 @@ document.getElementById('profiling-view').addEventListener('click', e => {
     focusAttempt(id);
   }
 });
+const mxViewEl = document.getElementById('matrix-view');
+if (mxViewEl) {
+  mxViewEl.addEventListener('click', e => {
+    const jump = e.target.closest('[data-jump-attempt]');
+    if (jump) {
+      const cid = jump.getAttribute('data-jump-attempt');
+      switchView('dag');
+      state.dagMode = 'candidate';
+      selectAttempt(cid);
+      renderOhBar();
+      focusAttempt(cid);
+    }
+  });
+}
 
 function renderAll() {
   renderHeader();
@@ -3109,11 +4473,17 @@ function renderAll() {
   renderDrawer();
   if (state.view === 'timeline') renderTimeline();
   if (state.view === 'profiling') renderProfiling();
+  if (state.view === 'matrix') renderMatrix();
 }
 
 function defaultSelectedAttemptId() {
   const attempts = DAG.attempts || [];
   if (!attempts.length) return null;
+  const ohCur = ohData();
+  const cmpGroups = (ohCur && Array.isArray(ohCur.comparison_groups)) ? ohCur.comparison_groups : [];
+  if (cmpGroups.length > 1 && DAG.promoted_attempt_id && attempts.some(a => a.id === DAG.promoted_attempt_id)) {
+    return DAG.promoted_attempt_id;
+  }
   if (DAG.best_attempt_id && attempts.some(a => a.id === DAG.best_attempt_id)) {
     return DAG.best_attempt_id;
   }
@@ -3123,6 +4493,11 @@ function defaultSelectedAttemptId() {
 state.foldLeaves = terminalLeaves().size >= 3 && terminalLeaves().size < (DAG.attempts || []).length;
 state.selectedId = defaultSelectedAttemptId();
 if (state.foldLeaves && terminalLeaves().has(state.selectedId)) state.selectedId = null;
+if (ohData() && !(DAG.attempts || []).length && (ohData().strategy_nodes || []).length) {
+  state.dagMode = 'strategy';
+  state.drawerMode = 'strategy';
+  state.selectedStrategyId = (ohData().project && ohData().project.current_node) || ohData().strategy_nodes[0].id;
+}
 renderAll();
 fitToView();
 if (typeof requestAnimationFrame === 'function') {
@@ -3136,7 +4511,9 @@ if (LIVE_API) {
       const res = await fetch(LIVE_API, { cache: 'no-store' });
       if (!res.ok) return;
       const fresh = await res.json();
-      if (fresh.event_count !== DAG.event_count) {
+      const ohChanged = JSON.stringify(fresh.operator_harness || null)
+        !== JSON.stringify(DAG.operator_harness || null);
+      if (fresh.event_count !== DAG.event_count || ohChanged) {
         DAG = fresh;
         renderAll();
       }

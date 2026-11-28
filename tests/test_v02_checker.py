@@ -171,3 +171,113 @@ def test_init_force_clears_stale_index_html_so_final_check_flags_unrendered(tmp_
     rc_fin, out_fin, _ = _run_cli(["--dir", str(base), "--json", "check", "--final", "--strict"])
     assert rc_fin == 1
     assert "render_missing" in {f["rule"] for f in json.loads(out_fin)["findings"]}
+
+
+def test_tightened_final_check_catches_missing_primary_acc_timing_spam_and_motivated_reason(tmp_path: Path):
+    """Covers Item 5 tightened quality gates:
+    - missing_primary_metric on measured/passed/regressed (suppressed only when explicitly tagged diagnostic)
+    - perf_without_accuracy_event when other attempts use eval_accuracy
+    - missing_timeline_spans on untimed finished attempts when timing is active (or >=2 untimed eval_perf attempts)
+    - eval_perf_missing_metrics on >=3 empty-metric eval_perf results
+    - missing_motivated_reason in --final / --quality
+    """
+    base = tmp_path / ".agent-tracing"
+    assert _run_cli(["--dir", str(base), "init", "Tight Gates", "--id", "tg", "--metric", "decode_us"])[0] == 0
+
+    # A1: measured with decode_us, NO eval_accuracy, NO timeline
+    assert _run_cli(["--dir", str(base), "attempt", "Backfilled A1", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "update", "A1", "--status", "measured", "--metric", "decode_us=12800"])[0] == 0
+
+    # A2: measured WITHOUT primary metric (decode_us missing!) + motivated_by A1 WITHOUT --reason
+    assert _run_cli(["--dir", str(base), "attempt", "Missing primary A2", "--from", "A1", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "update", "A2", "--status", "measured"])[0] == 0
+
+    # A3: complete verified timed baseline
+    assert _run_cli(["--dir", str(base), "attempt", "Verified A3", "--from", "A1", "--reason", "real reason", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "result", "Acc", "--attempt", "A3", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.5"])[0] == 0
+    assert _run_cli(["--dir", str(base), "result", "Perf", "--attempt", "A3", "--status", "improved", "--evidence-quality", "exclusive", "--metric", "decode_us=12200", "--duration", "1.0"])[0] == 0
+
+    # A4: unlabeled co-tenant only (passed, co_tenant_us without decode_us) + 4 empty-metric eval_perf results
+    assert _run_cli(["--dir", str(base), "attempt", "Unlabeled diag + spam A4", "--from", "A3", "--reason", "try l2", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "result", "Acc", "--attempt", "A4", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.4"])[0] == 0
+    for i in range(4):
+        assert _run_cli(["--dir", str(base), "result", f"Span {i}", "--attempt", "A4", "--status", "passed", "--primitive", "eval_perf", "--case", f"c{i}", "--duration", "0.2"])[0] == 0
+    assert _run_cli(["--dir", str(base), "update", "A4", "--status", "passed", "--metric", "co_tenant_us=11900"])[0] == 0
+
+    # A5: EXPLICITLY labeled --evidence-quality diagnostic -> MUST NOT trigger missing_primary_metric!
+    assert _run_cli(["--dir", str(base), "attempt", "Explicit diag A5", "--from", "A3", "--reason", "explicit diag", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "result", "Acc", "--attempt", "A5", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.4"])[0] == 0
+    assert _run_cli(["--dir", str(base), "result", "Diag perf", "--attempt", "A5", "--status", "passed", "--primitive", "eval_perf", "--evidence-quality", "diagnostic", "--metric", "co_tenant_us=11800", "--duration", "0.5"])[0] == 0
+
+    assert _run_cli(["--dir", str(base), "render"])[0] == 0
+    store = TraceStore(base_dir=base, trace_id="tg", workspace_root=tmp_path)
+    rep = check_trace(store, final=True)
+    assert rep["ok"] is False
+    pairs = {(f["attempt_id"], f["rule"]) for f in rep["findings"]}
+
+    assert ("A1", "perf_without_accuracy_event") in pairs
+    assert ("A1", "missing_timeline_spans") in pairs
+    assert ("A2", "missing_primary_metric") in pairs
+    assert ("A2", "missing_motivated_reason") in pairs
+    assert ("A2", "missing_timeline_spans") in pairs
+    assert ("A4", "missing_primary_metric") in pairs
+    assert ("A4", "eval_perf_missing_metrics") in pairs
+
+    # Properly completed A3 and explicitly labeled diagnostic A5 have ZERO missing_primary_metric warnings!
+    assert ("A3", "missing_primary_metric") not in pairs
+    assert ("A3", "perf_without_accuracy_event") not in pairs
+    assert ("A5", "missing_primary_metric") not in pairs
+    assert ("A5", "eval_perf_missing_metrics") not in pairs
+
+    # Remediation templates must never hard-code `--status passed` for missing accuracy or nonexistent flags
+    acc_finding = next(f for f in rep["findings"] if f["rule"] == "perf_without_accuracy_event")
+    assert "--status passed" not in (acc_finding["fix_template"] or "")
+    assert "agent-trace run" in (acc_finding["fix_template"] or "")
+    spam_finding = next(f for f in rep["findings"] if f["rule"] == "eval_perf_missing_metrics")
+    assert "--measurements-json" not in (spam_finding["fix_template"] or "")
+    assert "--metric-json" in (spam_finding["fix_template"] or "")
+
+    # Verify best_unverified identifies metric-source diagnostic vs attempt-level diagnostic accurately
+    base_eq = tmp_path / ".agent-tracing-eq"
+    assert _run_cli(["--dir", str(base_eq), "init", "EQ Scope", "--id", "eqs", "--metric", "decode_us"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "attempt", "Baseline", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "result", "Acc", "--attempt", "A1", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.2"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "result", "Perf", "--attempt", "A1", "--status", "passed", "--evidence-quality", "exclusive", "--metric", "decode_us=12000", "--duration", "0.5"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "attempt", "Fast diag metric on exclusive attempt", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "result", "Acc", "--attempt", "A2", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.2"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "result", "Diag perf", "--attempt", "A2", "--status", "improved", "--evidence-quality", "diagnostic", "--metric", "decode_us=10000", "--duration", "0.5"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "update", "A2", "--evidence-quality", "exclusive"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq), "render"])[0] == 0
+    rep_eq = check_trace(TraceStore(base_dir=base_eq, trace_id="eqs", workspace_root=tmp_path), final=True)
+    bu = next(f for f in rep_eq["findings"] if f["rule"] == "best_unverified")
+    assert "diagnostic" in bu["message"] and "exclusive" not in bu["message"]
+    assert "--status STATUS" in (bu["fix_template"] or "")
+    assert "--status improved" not in (bu["fix_template"] or "")
+    assert "update A2 --evidence-quality exclusive" not in (bu["fix_template"] or "")
+
+    # Also verify result-only diagnostic (without attempt_updated override) does NOT claim attempt-level override
+    base_eq2 = tmp_path / ".agent-tracing-eq2"
+    assert _run_cli(["--dir", str(base_eq2), "init", "EQ Fallback"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "attempt", "Baseline", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "result", "Acc", "--attempt", "A1", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.2"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "result", "Perf", "--attempt", "A1", "--status", "passed", "--metric", "time_ms=10.0", "--duration", "0.5"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "attempt", "Failed latency_ms + diag time_ms", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "result", "Acc", "--attempt", "A2", "--status", "passed", "--primitive", "eval_accuracy", "--duration", "0.2"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "result", "Failed lat", "--attempt", "A2", "--status", "failed", "--metric", "latency_ms=1.0", "--duration", "0.1"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "result", "Diag time", "--attempt", "A2", "--status", "passed", "--evidence-quality", "diagnostic", "--metric", "time_ms=5.0", "--duration", "0.5"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "update", "A2", "--status", "passed"])[0] == 0
+    assert _run_cli(["--dir", str(base_eq2), "render"])[0] == 0
+    rep_eq2 = check_trace(TraceStore(base_dir=base_eq2, trace_id=None, workspace_root=tmp_path), final=True)
+    bu2 = next(f for f in rep_eq2["findings"] if f["rule"] == "best_unverified")
+    assert "time_ms" in bu2["message"]
+    assert "update A2 --evidence-quality exclusive" not in (bu2["fix_template"] or "")
+
+    # Also verify trace-level missing_timeline_spans when NO attempt has timing but >=2 have eval_perf
+    base2 = tmp_path / ".agent-tracing-untimed"
+    assert _run_cli(["--dir", str(base2), "init", "All Untimed", "--id", "au", "--metric", "decode_us"])[0] == 0
+    for idx in (1, 2):
+        assert _run_cli(["--dir", str(base2), "attempt", f"Untimed {idx}", "--no-git"])[0] == 0
+        assert _run_cli(["--dir", str(base2), "result", "Perf", "--attempt", f"A{idx}", "--status", "passed", "--metric", f"decode_us={12000 - idx * 100}"])[0] == 0
+    assert _run_cli(["--dir", str(base2), "render"])[0] == 0
+    rep2 = check_trace(TraceStore(base_dir=base2, trace_id="au", workspace_root=tmp_path), final=True)
+    assert "missing_timeline_spans" in {f["rule"] for f in rep2["findings"]}

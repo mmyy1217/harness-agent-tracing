@@ -472,3 +472,150 @@ def test_codex_review_regressions_large_file_abs_path_cpp_diff_newline_and_faile
     assert len(f_rules) == 1
     assert "失败" in f_rules[0]["message"]
 
+
+def test_cross_path_parent_child_diff_fallback_and_guards(tmp_path: Path, monkeypatch):
+    """Covers cross-path diff fallback for parallel sweep files (e.g. groupedgemm.py -> sweep/a6.py -> sweep/a9.py)
+    plus strict guards against extension mismatches and ambiguous multi-file ancestors."""
+    monkeypatch.chdir(tmp_path)
+    base = tmp_path / ".agent-tracing"
+    (tmp_path / "repos").mkdir()
+    (tmp_path / "sweep").mkdir()
+    (tmp_path / "v2").mkdir()
+
+    op_py = tmp_path / "repos" / "groupedgemm.py"
+    op_py.write_text("def run():\n    copy(rhs)\n    return 1\n", encoding="utf-8")
+    a6_py = tmp_path / "sweep" / "a6.py"
+    a6_py.write_text('def run():\n    copy(rhs, l2_cache_ctrl="NOTALLOC_KEEP")\n    return 1\n', encoding="utf-8")
+    a9_py = tmp_path / "sweep" / "a9.py"
+    a9_py.write_text('def run():\n    copy(rhs, l2_cache_ctrl="NOTALLOC_KEEP")\n    return 2\n', encoding="utf-8")
+    a_cu = tmp_path / "sweep" / "alt.cu"
+    a_cu.write_text("__global__ void k() {}\n", encoding="utf-8")
+    helper_py = tmp_path / "repos" / "helper.py"
+    helper_py.write_text("HELPER = 1\n", encoding="utf-8")
+    other_py = tmp_path / "sweep" / "unrelated.py"
+    other_py.write_text("X = 99\n", encoding="utf-8")
+    v2_op_py = tmp_path / "v2" / "groupedgemm.py"
+    v2_op_py.write_text("def run():\n    copy(rhs)\n    return 3\n", encoding="utf-8")
+
+    assert _run_cli(["--dir", str(base), "init", "Cross-Path Diff", "--metric", "latency_ms"])[0] == 0
+    # A1: single file repos/groupedgemm.py
+    assert _run_cli(["--dir", str(base), "attempt", "Base", "--idea", "基线单文件核函数。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "base", "--target", "repos/groupedgemm.py", "--detail", "基线实现。"])[0] == 0
+
+    # A2 (--from A1): single file sweep/a6.py -> Tier 3 cross-path diff vs A1/repos/groupedgemm.py!
+    assert _run_cli(["--dir", str(base), "attempt", "L2 bypass", "--from", "A1", "--idea", "绕过 L2。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "a6", "--target", "sweep/a6.py", "--detail", "只增加 l2_cache_ctrl。"])[0] == 0
+
+    # A3 (--from A2): single file sweep/a9.py -> Tier 3 cross-path diff vs A2/sweep/a6.py!
+    assert _run_cli(["--dir", str(base), "attempt", "Return 2", "--from", "A2", "--idea", "修复返回值。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "a9", "--target", "sweep/a9.py", "--detail", "修改返回值。"])[0] == 0
+
+    # A4 (--from A1): single file sweep/alt.cu (different extension!) -> MUST NOT cross-diff vs .py -> stays added!
+    assert _run_cli(["--dir", str(base), "attempt", "CUDA alt", "--from", "A1", "--idea", "切换 CUDA。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "cu", "--target", "sweep/alt.cu", "--detail", "CUDA 版本。"])[0] == 0
+
+    # A5 (--from A1): multi-file attempt (repos/groupedgemm.py + repos/helper.py)
+    assert _run_cli(["--dir", str(base), "attempt", "Multi-file", "--from", "A1", "--idea", "拆分辅助文件。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "mf", "--target", "repos/groupedgemm.py", "--file", "repos/helper.py", "--detail", "多文件版本。"])[0] == 0
+
+    # A6 (--from A5): single file sweep/unrelated.py under multi-file A5 -> MUST NOT guess or hop past A5 to A1!
+    assert _run_cli(["--dir", str(base), "attempt", "Single under multi", "--from", "A5", "--idea", "测试不越过双文件父节点。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "u", "--target", "sweep/unrelated.py", "--detail", "独立文件。"])[0] == 0
+
+    # A7 (--from A5): v2/groupedgemm.py -> Tier 2 unique basename match against A5/repos/groupedgemm.py!
+    assert _run_cli(["--dir", str(base), "attempt", "Copied dir", "--from", "A5", "--idea", "复制到 v2 目录。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "v2", "--target", "v2/groupedgemm.py", "--detail", "同文件名跨目录修改。"])[0] == 0
+
+    store = TraceStore(base_dir=base, workspace_root=tmp_path)
+    dag = build_dag(store)
+    by_id = {a["id"]: a for a in dag["attempts"]}
+
+    # A2 vs A1 (Tier 3 single-file cross-path)
+    f2 = by_id["A2"]["code_changes"]["files"][0]
+    assert f2["status"] == "modified"
+    assert f2["base_attempt_id"] == "A1"
+    assert f2["base_path"] == "repos/groupedgemm.py"
+    assert f2["cross_path"] is True
+    assert f2["added"] == 1 and f2["removed"] == 1
+    assert "--- A1/repos/groupedgemm.py" in f2["diff"]
+    assert "+++ A2/sweep/a6.py" in f2["diff"]
+
+    # A3 vs A2 (Tier 3 chained)
+    f3 = by_id["A3"]["code_changes"]["files"][0]
+    assert f3["status"] == "modified"
+    assert f3["base_attempt_id"] == "A2"
+    assert f3["base_path"] == "sweep/a6.py"
+    assert f3["cross_path"] is True
+    assert f3["added"] == 1 and f3["removed"] == 1
+
+    # A4 (.cu vs .py) stays added
+    f4 = by_id["A4"]["code_changes"]["files"][0]
+    assert f4["status"] == "added" and f4["base_attempt_id"] is None
+
+    # A6 (single file under multi-file A5) stays added (no guessing & no hopping past A5 to A1)
+    f6 = by_id["A6"]["code_changes"]["files"][0]
+    assert f6["status"] == "added" and f6["base_attempt_id"] is None
+
+    # A7 (v2/groupedgemm.py under multi-file A5) matches A5/repos/groupedgemm.py via Tier 2 basename
+    f7 = by_id["A7"]["code_changes"]["files"][0]
+    assert f7["status"] == "modified"
+    assert f7["base_attempt_id"] == "A5"
+    assert f7["base_path"] == "repos/groupedgemm.py"
+    assert f7["cross_path"] is True
+    assert f7["added"] == 1 and f7["removed"] == 1
+
+    html = render_html(dag)
+    assert "crossSuffix" in html
+    assert "repos/groupedgemm.py" in html
+
+    # 5) Multi-parent ambiguity: two direct code_from parents (A2/sweep/a6.py & A3/sweep/a9.py) -> MUST NOT pick arbitrarily!
+    ambig_py = tmp_path / "sweep" / "ambig.py"
+    ambig_py.write_text("def run():\n    return 42\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "attempt", "Ambig merge", "--code-from", "A2", "--code-from", "A3", "--idea", "双父合并。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "am", "--target", "sweep/ambig.py", "--detail", "双父合并测试。"])[0] == 0
+
+    # 6) Uncopied (>512KB) code artifact + small helper on parent: single-file child MUST NOT diff against helper!
+    big_py = tmp_path / "repos" / "big_kernel.py"
+    big_py.write_text("# " + ("x" * (520 * 1024)) + "\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "attempt", "Oversized parent", "--idea", "超大核函数加小辅助文件。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "ov", "--target", "repos/big_kernel.py", "--file", "repos/helper.py", "--detail", "含超大文件。"])[0] == 0
+    renamed_py = tmp_path / "sweep" / "renamed_big.py"
+    renamed_py.write_text("def renamed():\n    return 1\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "attempt", "Child of oversized", "--from", "A9", "--idea", "重命名核函数。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "rn", "--target", "sweep/renamed_big.py", "--detail", "不能误对比 helper.py。"])[0] == 0
+
+    # 7) Extensionless files (`Makefile` -> `Dockerfile`) MUST NOT match via Tier 3 empty extension!
+    mk = tmp_path / "repos" / "Makefile"
+    mk.write_text("all:\n\techo hi\n", encoding="utf-8")
+    dk = tmp_path / "sweep" / "Dockerfile"
+    dk.write_text("FROM ubuntu\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "attempt", "Makefile base", "--idea", "无后缀文件。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "mk", "--target", "repos/Makefile", "--detail", "Makefile。"])[0] == 0
+    assert _run_cli(["--dir", str(base), "attempt", "Dockerfile child", "--from", "A11", "--idea", "另一无后缀文件。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "dk", "--target", "sweep/Dockerfile", "--detail", "Dockerfile。"])[0] == 0
+
+    by_id2 = {a["id"]: a for a in build_dag(store)["attempts"]}
+    assert by_id2["A8"]["code_changes"]["files"][0]["status"] == "added"
+    assert by_id2["A8"]["code_changes"]["files"][0]["base_attempt_id"] is None
+    assert by_id2["A10"]["code_changes"]["files"][0]["status"] == "added"
+    assert by_id2["A10"]["code_changes"]["files"][0]["base_attempt_id"] is None
+    assert by_id2["A12"]["code_changes"]["files"][0]["status"] == "added"
+    assert by_id2["A12"]["code_changes"]["files"][0]["base_attempt_id"] is None
+
+    # 8) Stale snapshot guard: parent records small k.py, then overwrites k.py with >512KB uncopied version ->
+    #    renamed child MUST NOT diff against the stale earlier snapshot!
+    stale_k = tmp_path / "repos" / "stale_k.py"
+    stale_k.write_text("v = 1\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "attempt", "Stale parent", "--idea", "先小后大。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "s1", "--target", "repos/stale_k.py", "--detail", "初版。"])[0] == 0
+    stale_k.write_text("# " + ("z" * (520 * 1024)) + "\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "s2", "--target", "repos/stale_k.py", "--detail", "变大。"])[0] == 0
+    child_k = tmp_path / "sweep" / "child_k.py"
+    child_k.write_text("v = 2\n", encoding="utf-8")
+    assert _run_cli(["--dir", str(base), "attempt", "Child of stale", "--from", "A13", "--idea", "派生测试。", "--no-git"])[0] == 0
+    assert _run_cli(["--dir", str(base), "action", "write_kernel", "ck", "--target", "sweep/child_k.py", "--detail", "不能对比旧快照。"])[0] == 0
+    by_id3 = {a["id"]: a for a in build_dag(store)["attempts"]}
+    assert by_id3["A14"]["code_changes"]["files"][0]["status"] == "added"
+    assert by_id3["A14"]["code_changes"]["files"][0]["base_attempt_id"] is None
+
+
