@@ -297,3 +297,115 @@ def test_viewer_assets_one_pass_substitution_atomic_write_and_js_syntax(tmp_path
         proc = subprocess.run(["node", "--check", str(assembled)], capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
 
+
+def test_unified_compound_graph_runtime_model_and_non_retrospective_lineage(tmp_path: Path):
+    """Exercise unified compound graph JS logic directly in Node:
+    - Non-retrospective ordinary parent rule: adding C3 later to parent N0 does NOT flip N1/C2's
+      earlier derivation from C1 into a fake cross-branch edge!
+    - 0-candidate closed strategy N_closed is foldable while current/promoted strategies are protected.
+    - Orphan candidate not listed in any strategy_node lands in collision-free synthetic bucket.
+    - Canvas-local rect measurement is zoom-independent.
+    """
+    import shutil
+    import subprocess
+    from importlib import resources
+
+    dag = {
+        "meta": {"title": "Unified Compound Test", "trace_id": "oh-unified"},
+        "attempts": [
+            {"id": "C1", "title": "Base C1", "status": "passed", "actor": "main", "metrics": {"latency_ms": 2.0}, "items": [], "blocks": []},
+            {"id": "C2", "title": "Child C2", "status": "improved", "actor": "main", "metrics": {"latency_ms": 1.1}, "items": [], "blocks": []},
+            {"id": "C3", "title": "Later parent C3", "status": "passed", "actor": "main", "metrics": {"latency_ms": 1.8}, "items": [], "blocks": []},
+            {"id": "C4", "title": "Cross branch C4", "status": "passed", "actor": "main", "metrics": {"latency_ms": 0.9}, "items": [], "blocks": []},
+            {"id": "C_ORPHAN", "title": "Orphan cand", "status": "running", "actor": "main", "metrics": {}, "items": [], "blocks": []},
+        ],
+        "edges": [
+            {"source": "C1", "target": "C2", "type": "code_from", "kind": "code"},
+            {"source": "C1", "target": "C3", "type": "code_from", "kind": "code"},
+            {"source": "C1", "target": "C4", "type": "code_from", "kind": "code"},
+        ],
+        "promoted_attempt_id": "C4",
+        "operator_harness": {
+            "schema": "agent-tracing/operator-harness-view@1",
+            "project": {"project_id": "uproj", "current_node": "N2"},
+            "strategy_nodes": [
+                {"id": "N0", "parent": None, "status": "open", "is_current": False, "hypothesis": "Root", "candidate_ids": ["C1", "C3"], "standalone_run_ids": [], "hot_ids": [], "cooled_keys": []},
+                {"id": "N1", "parent": "N0", "status": "open", "is_current": False, "hypothesis": "Branch 1", "candidate_ids": ["C2"], "standalone_run_ids": [], "hot_ids": [], "cooled_keys": []},
+                {"id": "N2", "parent": "N1", "status": "open", "is_current": True, "hypothesis": "Branch 2", "candidate_ids": ["C4"], "standalone_run_ids": [], "hot_ids": [], "cooled_keys": []},
+                {"id": "N_CLOSED", "parent": "N0", "status": "closed", "is_current": False, "hypothesis": "Dead end", "candidate_ids": [], "standalone_run_ids": [], "hot_ids": [], "cooled_keys": []},
+            ],
+            "standalone_runs": [],
+            "knowledge": {"hot": [], "cooled": [], "warnings": []},
+            "comparison_groups": [],
+        },
+    }
+    html_text = render_html(dag)
+    assert "dag-mode-tabs" not in html_text
+    assert "function renderUnifiedHarnessDag()" in html_text
+    assert "function measureCanvasLocalRect(" in html_text
+
+    if shutil.which("node"):
+        js_dir = resources.files("agent_tracing.viewer").joinpath("assets/js")
+        harness = "\n".join([
+            f"let DAG = {json.dumps(dag)};",
+            "const LIVE_API = null;",
+            "const document = { getElementById: () => ({ value: '' }) };",
+            "function ohData() { return DAG.operator_harness || null; }",
+            "function harnessTimelineData() { return null; }",
+            js_dir.joinpath("state.js").read_text(encoding="utf-8"),
+            js_dir.joinpath("layout.js").read_text(encoding="utf-8"),
+            js_dir.joinpath("dag_unified.js").read_text(encoding="utf-8"),
+            """
+            const model = buildUnifiedStrategyModel(DAG.operator_harness);
+            // Non-retrospective check: C2 was registered BEFORE C3, so its implied parent in N0 is C1 (NOT C3)!
+            if (model.impliedParentByCand.get('C2') !== 'C1') {
+              throw new Error('Expected impliedParent(C2)=C1, got ' + model.impliedParentByCand.get('C2'));
+            }
+            // Cross-branch check: C4 is in N2 (parent N1 has C2), so impliedParent(C4)=C2 while actual code_from is C1!
+            if (model.impliedParentByCand.get('C4') !== 'C2') {
+              throw new Error('Expected impliedParent(C4)=C2, got ' + model.impliedParentByCand.get('C4'));
+            }
+            // Orphan bucket exists and is synthetic
+            const orphanNode = model.nodes.find(n => n.synthetic);
+            if (!orphanNode || orphanNode.candidates[0].id !== 'C_ORPHAN') {
+              throw new Error('Missing synthetic orphan bucket');
+            }
+            // Closed empty leaf is foldable; current node N2 is protected
+            if (!model.foldableLeaves.has('N_CLOSED') || model.foldableLeaves.has('N2')) {
+              throw new Error('Unexpected foldableLeaves: ' + [...model.foldableLeaves]);
+            }
+            // Best path highlight covers promoted C4, code ancestor C1, and strategy chain N2->N1->N0
+            state.highlightBest = true;
+            const hl = computeUnifiedHighlight(model);
+            for (const c of ['C4', 'C1']) {
+              if (!hl.cands.has(c)) throw new Error('Missing highlighted cand ' + c);
+            }
+            for (const s of ['N2', 'N1', 'N0']) {
+              if (!hl.strats.has(s)) throw new Error('Missing highlighted strat ' + s);
+            }
+            if (hl.strats.has('N_CLOSED')) throw new Error('Dead end should not be highlighted');
+            // Canvas-local measurement walks offsetParent chain cleanly
+            const stage = {};
+            const card = { offsetLeft: 100, offsetTop: 50, offsetParent: stage };
+            const sub = { offsetLeft: 12, offsetTop: 40, offsetWidth: 280, offsetHeight: 72, offsetParent: card };
+            const r = measureCanvasLocalRect(sub, stage);
+            if (r.x !== 112 || r.y !== 90 || r.w !== 280 || r.h !== 72) {
+              throw new Error('Bad canvas-local rect: ' + JSON.stringify(r));
+            }
+            // Non-trivial C4 subcard renders explicit parent pill `↳ 改自 C1`; ordinary C2 does not; root C1 shows `首版`
+            const htmlC1 = renderCandidateSubCardHtml(DAG.attempts[0], model, null);
+            const htmlC2 = renderCandidateSubCardHtml(DAG.attempts[1], model, null);
+            const htmlC4 = renderCandidateSubCardHtml(DAG.attempts[3], model, null);
+            if (!htmlC1.includes('首版')) throw new Error('C1 should display root pill');
+            if (htmlC2.includes('改自')) throw new Error('Ordinary C2 should hide redundant parent pill');
+            if (!htmlC4.includes('↳ 改自 C1')) throw new Error('Cross-branch C4 should display explicit parent pill');
+            console.log('NODE_UNIFIED_OK');
+            """,
+        ])
+        runner = tmp_path / "test_unified_runtime.js"
+        runner.write_text(harness, encoding="utf-8")
+        proc = subprocess.run(["node", str(runner)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr + proc.stdout
+        assert "NODE_UNIFIED_OK" in proc.stdout
+
+

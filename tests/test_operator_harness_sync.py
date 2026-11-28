@@ -2447,9 +2447,10 @@ def test_batch1_strategy_tree_knowledge_attribution_standalone_runs_and_drift(tm
     rc_bp, _, err_bp = _run_cli(["sync-harness", "--project-dir", str(pdir)])
     assert rc_bp != 0 and "missing referenced file" in err_bp
 
-    # Validate rendered HTML contains strategy-tree JS and passes `node --check` if node is installed
+    # Validate rendered HTML contains unified compound strategy+candidate graph JS and passes `node --check`
     html_text = Path(s2["viewer_path"]).read_text(encoding="utf-8")
-    assert "renderStrategyDag" in html_text
+    assert "renderUnifiedHarnessDag" in html_text
+    assert "dag-mode-tabs" not in html_text
     assert "截至上次同步" in html_text
     assert "材料齐全，待人工审阅" in html_text
     if shutil.which("node"):

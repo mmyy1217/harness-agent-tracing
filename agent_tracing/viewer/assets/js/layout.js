@@ -1,4 +1,5 @@
-function computeTreeX(attempts, allEdges) {
+function computeTreeX(attempts, allEdges, cardWidth) {
+  const cardW = cardWidth || NODE_W;
   // Build a clean primary tree skeleton:
   // 1) Prefer code_from as the structural parent (so returning to an earlier code base
   //    like A2 -> A6 forms a clean sibling branch beside A3 -> A4 -> A5).
@@ -66,15 +67,15 @@ function computeTreeX(attempts, allEdges) {
     depth[id] = d;
     const kids = treeChildren[id] || [];
     if (!kids.length) {
-      subW[id] = NODE_W;
-      return NODE_W;
+      subW[id] = cardW;
+      return cardW;
     }
     let total = 0;
     for (let i = 0; i < kids.length; i++) {
       if (i > 0) total += TREE_H_GAP;
       total += measure(kids[i], d + 1);
     }
-    subW[id] = Math.max(NODE_W, total);
+    subW[id] = Math.max(cardW, total);
     return subW[id];
   }
 
@@ -83,7 +84,7 @@ function computeTreeX(attempts, allEdges) {
   for (const a of attempts) {
     if (depth[a.id] == null) {
       depth[a.id] = (a.layout && a.layout.layer) || 0;
-      subW[a.id] = NODE_W;
+      subW[a.id] = cardW;
       roots.push(a.id);
     }
   }
@@ -117,19 +118,19 @@ function computeTreeX(attempts, allEdges) {
   // Top-down symmetric placement: each parent centered cleanly over its subtree.
   const xLeft = {};
   function place(id, left) {
-    const w = subW[id] || NODE_W;
-    xLeft[id] = Math.round(left + (w - NODE_W) / 2);
+    const w = subW[id] || cardW;
+    xLeft[id] = Math.round(left + (w - cardW) / 2);
     const kids = treeChildren[id] || [];
     if (!kids.length) return;
     let kidsTotal = 0;
     for (let i = 0; i < kids.length; i++) {
       if (i > 0) kidsTotal += TREE_H_GAP;
-      kidsTotal += subW[kids[i]] || NODE_W;
+      kidsTotal += subW[kids[i]] || cardW;
     }
     let cursor = left + (w - kidsTotal) / 2;
     for (const cid of kids) {
       place(cid, cursor);
-      cursor += (subW[cid] || NODE_W) + TREE_H_GAP;
+      cursor += (subW[cid] || cardW) + TREE_H_GAP;
     }
   }
 
@@ -137,10 +138,23 @@ function computeTreeX(attempts, allEdges) {
   for (let i = 0; i < roots.length; i++) {
     if (i > 0) rootCursor += Math.round(TREE_H_GAP * 1.35);
     place(roots[i], rootCursor);
-    rootCursor += subW[roots[i]] || NODE_W;
+    rootCursor += subW[roots[i]] || cardW;
   }
 
   return { xLeft, depth, treeParent, treeChildren };
+}
+
+function measureCanvasLocalRect(el, stageEl) {
+  if (!el || !stageEl) return null;
+  let x = 0;
+  let y = 0;
+  let cur = el;
+  while (cur && cur !== stageEl) {
+    x += cur.offsetLeft || 0;
+    y += cur.offsetTop || 0;
+    cur = cur.offsetParent;
+  }
+  return { x, y, w: el.offsetWidth || 0, h: el.offsetHeight || 0 };
 }
 
 function roundedOrthogonalPath(pts, radius) {

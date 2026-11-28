@@ -150,27 +150,28 @@ function ohData() {
 function renderOhBar() {
   const oh = ohData();
   const bar = document.getElementById('oh-bar');
-  const modeTabs = document.getElementById('dag-mode-tabs');
-  const isStrategy = Boolean(oh && state.view === 'dag' && state.dagMode === 'strategy');
-  if (modeTabs) {
-    modeTabs.style.display = (oh && state.view === 'dag') ? 'inline-flex' : 'none';
-    const bCand = document.getElementById('dmode-candidate');
-    const bStrat = document.getElementById('dmode-strategy');
-    if (bCand) bCand.classList.toggle('active', state.dagMode === 'candidate');
-    if (bStrat) bStrat.classList.toggle('active', state.dagMode === 'strategy');
-  }
+  const isHarnessDag = Boolean(oh && state.view === 'dag');
   const btnBest = document.getElementById('btn-best');
   const btnRef = document.getElementById('btn-ref-edges');
-  if (btnBest) btnBest.style.display = (state.view === 'dag' && !isStrategy) ? '' : 'none';
-  if (btnRef) btnRef.style.display = (state.view === 'dag' && !isStrategy) ? '' : 'none';
+  if (btnBest) btnBest.style.display = state.view === 'dag' ? '' : 'none';
+  if (btnRef) {
+    btnRef.style.display = state.view === 'dag' ? '' : 'none';
+    if (isHarnessDag) {
+      btnRef.textContent = '显示全部代码继承边';
+      btnRef.classList.toggle('active', Boolean(state.showAllCodeEdges));
+    } else {
+      btnRef.textContent = '显示思路参考边';
+      btnRef.classList.toggle('active', Boolean(state.showRefEdges));
+    }
+  }
 
   const leg = document.getElementById('dag-legend');
   if (leg) {
-    if (isStrategy) {
+    if (isHarnessDag) {
       leg.innerHTML =
-        '<div class="legend-item"><span class="legend-line" style="background:#14b8a6"></span>策略父子演进（search_nodes）</div>' +
-        '<div class="legend-item">点击策略查看机制契约、候选版本、独立 Run 与 Hot/Cooled 知识</div>' +
-        '<div class="legend-item">滚轮定点缩放 · 拖拽移动 · 双击聚焦</div>';
+        '<div class="legend-item"><span class="legend-line" style="background:#14b8a6"></span>策略父子演进 (N*)</div>' +
+        '<div class="legend-item"><span class="legend-line dashed-blue"></span>跨分支 / 选中代码继承 (code_from)</div>' +
+        '<div class="legend-item">点外框看策略与知识 · 点内嵌子卡看候选与代码 Diff · 双击聚焦</div>';
     } else {
       leg.innerHTML =
         '<div class="legend-item"><span class="legend-line" style="background:#3b82f6"></span>code_from（实线=代码继承）</div>' +
@@ -217,84 +218,82 @@ function renderOhBar() {
 }
 
 
-function switchDagMode(mode) {
-  if (!ohData()) return;
-  state.dagMode = mode === 'strategy' ? 'strategy' : 'candidate';
-  if (state.dagMode === 'strategy') {
-    state.drawerMode = 'strategy';
-    const snodes = ohData().strategy_nodes || [];
-    if (!state.selectedStrategyId || !snodes.some(n => n.id === state.selectedStrategyId)) {
-      state.selectedStrategyId = (ohData().project && ohData().project.current_node) || (snodes[0] && snodes[0].id) || null;
-    }
-  } else {
-    state.drawerMode = 'attempt';
-    if (!state.selectedId) state.selectedId = defaultSelectedAttemptId();
-  }
-  renderAll();
-  fitToView();
+function findStrategyOwnerOfCandidate(cid) {
+  const oh = ohData();
+  if (!oh) return null;
+  const sn = (oh.strategy_nodes || []).find(n => (n.candidate_ids || []).includes(cid));
+  return sn ? sn.id : null;
 }
 
 function selectStrategy(nid, focus) {
-  if (!ohData()) return;
+  if (!ohData() || !nid) return;
   if (state.view !== 'dag') switchView('dag');
-  state.dagMode = 'strategy';
-  state.drawerMode = 'strategy';
-  state.selectedStrategyId = nid;
+  if (state.foldLeaves && foldableStrategyLeaves().has(nid)) state.foldLeaves = false;
+  state.selection = { kind: 'strategy', id: nid };
   renderAll();
-  if (focus) focusAttempt(nid);
+  if (focus) focusCanvasTarget('strategy', nid);
 }
 
 function openWarningsDrawer() {
   if (!ohData()) return;
-  state.drawerMode = 'warnings';
+  state.selection = { kind: 'warnings', id: null };
   if (state.view !== 'dag') state.drawerForcedInAltView = true;
   renderDrawer();
 }
 
 function selectRun(runId) {
-  if (!harnessTimelineData()) return;
-  state.drawerMode = 'run';
-  state.selectedRunId = runId;
+  if (!harnessTimelineData() || !runId) return;
+  state.selection = { kind: 'run', id: runId };
   state.drawerForcedInAltView = true;
   renderDrawer();
   if (state.view === 'timeline') renderTimeline();
 }
 
-function selectAttempt(id) {
-  if (state.foldLeaves && terminalLeaves().has(id)) state.foldLeaves = false;
-  state.drawerMode = 'attempt';
-  state.selectedId = id;
+function selectAttempt(id, opts) {
+  if (!id) return;
+  const o = opts || {};
+  if (o.switchToDag && state.view !== 'dag') switchView('dag');
+  if (ohData()) {
+    const ownerNid = findStrategyOwnerOfCandidate(id);
+    if (ownerNid) {
+      if (state.foldLeaves && foldableStrategyLeaves().has(ownerNid)) state.foldLeaves = false;
+      const sn = (ohData().strategy_nodes || []).find(n => n.id === ownerNid);
+      if (sn && (sn.candidate_ids || []).length > 4) state.expandedStrategies[ownerNid] = true;
+    }
+  } else if (state.foldLeaves && terminalLeaves().has(id)) {
+    state.foldLeaves = false;
+  }
+  state.selection = { kind: 'attempt', id };
   if (state.view !== 'dag') state.drawerForcedInAltView = true;
   renderDag();
   renderDrawer();
   if (state.view === 'timeline') renderTimeline();
+  if (o.focus && state.view === 'dag') focusCanvasTarget('attempt', id);
 }
 
-function focusAttempt(id) {
-  const p = state.nodePos && state.nodePos[id];
+function focusCanvasTarget(kind, id) {
+  const p = (kind === 'attempt' && state.subPos && state.subPos[id])
+    || (state.nodePos && state.nodePos[id]);
   const vpEl = document.getElementById('dag-viewport');
   if (!p || !vpEl) return;
   const vw = vpEl.clientWidth || 800;
   const vh = vpEl.clientHeight || 600;
+  const cardW = p.w || NODE_W;
+  const cardH = p.h || NODE_H;
   const targetScale = Math.max(state.scale, 1.0);
   state.scale = Math.min(1.4, targetScale);
-  state.tx = vw / 2 - (p.x + NODE_W / 2) * state.scale;
-  state.ty = vh / 2 - (p.y + p.h / 2) * state.scale;
+  state.tx = vw / 2 - (p.x + cardW / 2) * state.scale;
+  state.ty = vh / 2 - (p.y + cardH / 2) * state.scale;
   applyTransform();
 }
 
+function focusAttempt(id) {
+  focusCanvasTarget('attempt', id);
+}
+
 function closeDrawer() {
-  if (state.drawerMode === 'warnings' || state.drawerMode === 'run') {
-    state.selectedRunId = null;
-    state.drawerMode = state.dagMode === 'strategy' ? 'strategy' : 'attempt';
-    state.drawerForcedInAltView = false;
-  } else if (state.view !== 'dag') {
-    state.drawerForcedInAltView = false;
-  } else if (state.drawerMode === 'strategy') {
-    state.selectedStrategyId = null;
-  } else {
-    state.selectedId = null;
-  }
+  state.selection = { kind: null, id: null };
+  state.drawerForcedInAltView = false;
   renderDag();
   renderDrawer();
   if (state.view === 'timeline') renderTimeline();
@@ -315,6 +314,7 @@ function switchView(v) {
   const mxEl = document.getElementById('matrix-view');
   if (mxEl) mxEl.classList.toggle('hidden', v !== 'matrix');
   renderOhBar();
+  if (v === 'dag') renderDag();
   renderDrawer();
   if (v === 'timeline') renderTimeline();
   if (v === 'profiling') renderProfiling();
@@ -333,6 +333,12 @@ function toggleBestPath() {
 }
 
 function toggleRefEdges() {
+  if (ohData() && state.view === 'dag') {
+    state.showAllCodeEdges = !state.showAllCodeEdges;
+    renderOhBar();
+    renderDag();
+    return;
+  }
   state.showRefEdges = !state.showRefEdges;
   const btn = document.getElementById('btn-ref-edges');
   if (btn) btn.classList.toggle('active', state.showRefEdges);
@@ -498,8 +504,8 @@ window.addEventListener('mouseup', e => {
     state.dragMoved = false;
     vp.classList.remove('dragging');
     document.body.classList.remove('panning-canvas');
-    // Plain click on empty canvas clears selection cleanly.
-    if (!wasMoved && !onCard && !onHud && e.button === 0 && state.selectedId) {
+    // Plain click on empty canvas clears any active selection/drawer cleanly.
+    if (!wasMoved && !onCard && !onHud && e.button === 0 && hasActiveSelection()) {
       closeDrawer();
     }
   }
@@ -593,24 +599,51 @@ if (ohBarEl) {
 }
 document.getElementById('nodes-layer').addEventListener('click', e => {
   if (state.spaceDown) return;
-  const stratCard = e.target.closest('[data-strategy-id]');
-  if (stratCard) { selectStrategy(stratCard.getAttribute('data-strategy-id'), false); return; }
-  const card = e.target.closest('[data-attempt-id]');
-  if (card) selectAttempt(card.getAttribute('data-attempt-id'));
-});
-document.getElementById('nodes-layer').addEventListener('dblclick', e => {
-  const stratCard = e.target.closest('[data-strategy-id]');
-  if (stratCard) {
-    const nid = stratCard.getAttribute('data-strategy-id');
-    selectStrategy(nid, true);
+  // Innermost target wins: fold toggle -> embedded candidate sub-card -> outer strategy card.
+  const expandBtn = e.target.closest('[data-expand-strategy]');
+  if (expandBtn) {
+    const nid = expandBtn.getAttribute('data-expand-strategy');
+    if (nid) {
+      state.expandedStrategies[nid] = !state.expandedStrategies[nid];
+      renderDag();
+    }
     return;
   }
-  const card = e.target.closest('[data-attempt-id]');
-  if (card) {
-    const id = card.getAttribute('data-attempt-id');
-    selectAttempt(id);
-    focusAttempt(id);
+  const candCard = e.target.closest('[data-attempt-id]');
+  if (candCard) {
+    selectAttempt(candCard.getAttribute('data-attempt-id'));
+    return;
   }
+  const stratCard = e.target.closest('[data-strategy-id]');
+  if (stratCard) {
+    selectStrategy(stratCard.getAttribute('data-strategy-id'), false);
+  }
+});
+document.getElementById('nodes-layer').addEventListener('dblclick', e => {
+  if (e.target.closest('[data-expand-strategy]')) return;
+  const candCard = e.target.closest('[data-attempt-id]');
+  if (candCard) {
+    selectAttempt(candCard.getAttribute('data-attempt-id'), { focus: true });
+    return;
+  }
+  const stratCard = e.target.closest('[data-strategy-id]');
+  if (stratCard) {
+    selectStrategy(stratCard.getAttribute('data-strategy-id'), true);
+  }
+});
+document.getElementById('nodes-layer').addEventListener('mouseover', e => {
+  if (!ohData() || state.view !== 'dag') return;
+  const sub = e.target.closest('.cand-subcard[data-attempt-id]');
+  const nextHover = sub ? sub.getAttribute('data-attempt-id') : null;
+  if (nextHover !== state.hoveredCandId) {
+    state.hoveredCandId = nextHover;
+    if (typeof renderUnifiedSvgEdges === 'function') renderUnifiedSvgEdges();
+  }
+});
+document.getElementById('nodes-layer').addEventListener('mouseleave', () => {
+  if (!ohData() || state.hoveredCandId == null) return;
+  state.hoveredCandId = null;
+  if (typeof renderUnifiedSvgEdges === 'function') renderUnifiedSvgEdges();
 });
 document.getElementById('drawer-body').addEventListener('click', e => {
   const stratJump = e.target.closest('[data-strategy-id]');
@@ -629,11 +662,7 @@ document.getElementById('drawer-body').addEventListener('click', e => {
   const candJump = e.target.closest('[data-jump-attempt]');
   if (candJump) {
     const cid = candJump.getAttribute('data-jump-attempt');
-    if (state.view !== 'dag') switchView('dag');
-    state.dagMode = 'candidate';
-    selectAttempt(cid);
-    renderOhBar();
-    focusAttempt(cid);
+    selectAttempt(cid, { switchToDag: true, focus: true });
     return;
   }
   const tabBtn = e.target.closest('[data-switch-tab]');
@@ -834,14 +863,24 @@ if (mxViewEl) {
   mxViewEl.addEventListener('click', e => {
     const jump = e.target.closest('[data-jump-attempt]');
     if (jump) {
-      const cid = jump.getAttribute('data-jump-attempt');
-      switchView('dag');
-      state.dagMode = 'candidate';
-      selectAttempt(cid);
-      renderOhBar();
-      focusAttempt(cid);
+      selectAttempt(jump.getAttribute('data-jump-attempt'), { switchToDag: true, focus: true });
     }
   });
+}
+
+function reconcileSelectionAfterRefresh() {
+  const sel = state.selection || { kind: null, id: null };
+  if (sel.kind === 'attempt') {
+    if (!(DAG.attempts || []).some(a => a.id === sel.id)) state.selection = { kind: null, id: null };
+  } else if (sel.kind === 'strategy') {
+    const oh = ohData();
+    if (!oh || !(oh.strategy_nodes || []).some(n => n.id === sel.id)) state.selection = { kind: null, id: null };
+  } else if (sel.kind === 'run') {
+    const htl = harnessTimelineData();
+    if (!htl || !(htl.runs || []).some(r => r.run_id === sel.id)) state.selection = { kind: null, id: null };
+  } else if (sel.kind === 'warnings' && !ohData()) {
+    state.selection = { kind: null, id: null };
+  }
 }
 
 function renderAll() {
@@ -867,13 +906,22 @@ function defaultSelectedAttemptId() {
   return attempts[attempts.length - 1].id;
 }
 
-state.foldLeaves = terminalLeaves().size >= 3 && terminalLeaves().size < (DAG.attempts || []).length;
-state.selectedId = defaultSelectedAttemptId();
-if (state.foldLeaves && terminalLeaves().has(state.selectedId)) state.selectedId = null;
-if (ohData() && !(DAG.attempts || []).length && (ohData().strategy_nodes || []).length) {
-  state.dagMode = 'strategy';
-  state.drawerMode = 'strategy';
-  state.selectedStrategyId = (ohData().project && ohData().project.current_node) || ohData().strategy_nodes[0].id;
+if (ohData()) {
+  const fl = foldableStrategyLeaves();
+  state.foldLeaves = fl.size >= 3 && fl.size < (ohData().strategy_nodes || []).length;
+  const defCand = defaultSelectedAttemptId();
+  if (defCand) {
+    state.selection = { kind: 'attempt', id: defCand };
+  } else if ((ohData().strategy_nodes || []).length) {
+    const defStrat = (ohData().project && ohData().project.current_node) || ohData().strategy_nodes[0].id;
+    state.selection = { kind: 'strategy', id: defStrat };
+  }
+} else {
+  state.foldLeaves = terminalLeaves().size >= 3 && terminalLeaves().size < (DAG.attempts || []).length;
+  const defId = defaultSelectedAttemptId();
+  if (defId && !(state.foldLeaves && terminalLeaves().has(defId))) {
+    state.selection = { kind: 'attempt', id: defId };
+  }
 }
 renderAll();
 fitToView();
@@ -892,6 +940,7 @@ if (LIVE_API) {
         !== JSON.stringify(DAG.operator_harness || null);
       if (fresh.event_count !== DAG.event_count || ohChanged) {
         DAG = fresh;
+        reconcileSelectionAfterRefresh();
         renderAll();
       }
     } catch (_) {}

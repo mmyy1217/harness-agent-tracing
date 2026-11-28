@@ -23,10 +23,6 @@ __STYLES__</style>
       <button id="tab-prof" onclick="switchView('profiling')">阶段耗时汇总</button>
       <button id="tab-matrix" onclick="switchView('matrix')" style="display:none">同口径对照</button>
     </div>
-    <div id="dag-mode-tabs" class="tabs" style="display:none">
-      <button id="dmode-candidate" class="active" onclick="switchDagMode('candidate')">候选谱系</button>
-      <button id="dmode-strategy" onclick="switchDagMode('strategy')">策略树</button>
-    </div>
     <button id="btn-best" onclick="toggleBestPath()">高亮最优路径</button>
     <button id="btn-ref-edges" class="active" onclick="toggleRefEdges()">显示思路参考边</button>
     <select id="actor-filter" onchange="renderAll(); fitToView();" style="display:none"></select>

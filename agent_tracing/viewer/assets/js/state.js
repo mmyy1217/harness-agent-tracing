@@ -1,13 +1,12 @@
 const state = {
   view: 'dag',
-  dagMode: 'candidate',
-  drawerMode: 'attempt',
+  selection: { kind: null, id: null },
   drawerTab: 'flow',
-  selectedId: null,
-  selectedStrategyId: null,
-  selectedRunId: null,
   highlightBest: false,
   showRefEdges: true,
+  showAllCodeEdges: false,
+  expandedStrategies: {},
+  hoveredCandId: null,
   drawerWidth: Math.max(360, Math.round((typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5)),
   activeLoopIter: {},
   activeTreeBranch: {},
@@ -37,6 +36,8 @@ const state = {
   ty: 40,
   bounds: { minX: 0, minY: 0, maxX: 800, maxY: 500 },
   nodePos: {},
+  subPos: {},
+  foldPos: {},
   panCandidate: false,
   dragging: false,
   dragMoved: false,
@@ -50,11 +51,32 @@ const state = {
 };
 
 const NODE_W = 256;
+const COMPOUND_W = 304;
 const NODE_H = 128;
 const COL_GAP = 104;
 const ROW_GAP = 44;
 const TREE_H_GAP = 108;
 const TREE_V_GAP = 84;
+
+function isSelected(kind, id) {
+  return Boolean(state.selection && state.selection.kind === kind && (id === undefined || state.selection.id === id));
+}
+
+function selectedAttemptId() {
+  return state.selection && state.selection.kind === 'attempt' ? state.selection.id : null;
+}
+
+function selectedStrategyId() {
+  return state.selection && state.selection.kind === 'strategy' ? state.selection.id : null;
+}
+
+function selectedRunId() {
+  return state.selection && state.selection.kind === 'run' ? state.selection.id : null;
+}
+
+function hasActiveSelection() {
+  return Boolean(state.selection && state.selection.kind);
+}
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -171,7 +193,16 @@ function terminalLeaves() {
 
 function toggleLeaves() {
   state.foldLeaves = !state.foldLeaves;
-  if (state.foldLeaves && terminalLeaves().has(state.selectedId)) state.selectedId = null;
+  if (state.foldLeaves) {
+    if (typeof ohData === 'function' && ohData() && typeof foldableStrategyLeaves === 'function') {
+      const fl = foldableStrategyLeaves();
+      if (state.selection && state.selection.kind === 'strategy' && fl.has(state.selection.id)) {
+        state.selection = { kind: null, id: null };
+      }
+    } else if (state.selection && state.selection.kind === 'attempt' && terminalLeaves().has(state.selection.id)) {
+      state.selection = { kind: null, id: null };
+    }
+  }
   renderAll();
   fitToView();
 }
@@ -244,17 +275,18 @@ function computeHighlightSet(edges) {
       return new Set(DAG.best_path);
     }
   }
-  if (!state.selectedId) return null;
-  const set = new Set([state.selectedId]);
+  const selId = selectedAttemptId();
+  if (!selId) return null;
+  const set = new Set([selId]);
   const edgeList = edges || DAG.edges || [];
-  const up = [state.selectedId];
+  const up = [selId];
   while (up.length) {
     const cur = up.pop();
     for (const e of edgeList) {
       if (e.target === cur && !set.has(e.source)) { set.add(e.source); up.push(e.source); }
     }
   }
-  const down = [state.selectedId];
+  const down = [selId];
   while (down.length) {
     const cur = down.pop();
     for (const e of edgeList) {

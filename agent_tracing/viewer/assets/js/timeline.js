@@ -548,7 +548,7 @@ function renderHarnessTimeline(el, tl, opts) {
 
   const renderableRows = rowModels.map(({ run, bars }) => ({
     renderRow(ctx, bgGridHtml, trackW) {
-      const isSel = state.drawerMode === 'run' && state.selectedRunId === run.run_id;
+      const isSel = isSelected('run', run.run_id);
       const stTxt = run.disposition ? `closed:${run.disposition}` : run.lifecycle_status;
       const durTxt = run.timing_status === 'timed' && run.duration_s != null
         ? fmtDur(run.duration_s)
@@ -714,7 +714,7 @@ function renderTimeline(opts) {
   const renderableRows = rows.map(({ att, spans }) => ({
     renderRow(ctx, bgGridHtml, trackW) {
       const isBest = att.id === DAG.best_attempt_id;
-      const isSel = att.id === state.selectedId && state.drawerMode === 'attempt';
+      const isSel = isSelected('attempt', att.id);
       const dur = measuredAttemptDur(att);
       const barsHtml = spans.map(sp => {
         const x1 = ctx.timeToX(sp.startMs);

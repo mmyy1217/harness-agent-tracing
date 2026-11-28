@@ -24,6 +24,7 @@ JS_ASSETS: Tuple[str, ...] = (
     "state.js",
     "layout.js",
     "dag_attempt.js",
+    "dag_unified.js",
     "drawer.js",
     "timeline.js",
     "profiling.js",

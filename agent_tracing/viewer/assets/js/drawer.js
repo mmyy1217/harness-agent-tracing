@@ -522,12 +522,13 @@ function renderRunDrawer(run) {
 function renderDrawer() {
   const drawer = document.getElementById('detail-drawer');
   const resizer = document.getElementById('drawer-resizer');
-  if (state.drawerMode === 'warnings' && ohData()) {
+  const sel = state.selection || { kind: null, id: null };
+  if (sel.kind === 'warnings' && ohData()) {
     renderWarningsDrawer();
     return;
   }
-  if (state.drawerMode === 'run' && harnessTimelineData()) {
-    const run = (harnessTimelineData().runs || []).find(r => r.run_id === state.selectedRunId);
+  if (sel.kind === 'run' && harnessTimelineData()) {
+    const run = (harnessTimelineData().runs || []).find(r => r.run_id === sel.id);
     if (!run) {
       drawer.classList.add('hidden');
       if (resizer) resizer.classList.add('hidden');
@@ -536,8 +537,8 @@ function renderDrawer() {
     renderRunDrawer(run);
     return;
   }
-  if (state.drawerMode === 'strategy' && ohData()) {
-    const sn = (ohData().strategy_nodes || []).find(n => n.id === state.selectedStrategyId);
+  if (sel.kind === 'strategy' && ohData()) {
+    const sn = (ohData().strategy_nodes || []).find(n => n.id === sel.id);
     const hideInAltView = state.view !== 'dag' && !state.drawerForcedInAltView;
     if (!sn || hideInAltView) {
       drawer.classList.add('hidden');
@@ -549,7 +550,7 @@ function renderDrawer() {
   }
   const tabsBar = drawer.querySelector('.drawer-tabs');
   if (tabsBar) tabsBar.style.display = 'flex';
-  const att = (DAG.attempts || []).find(a => a.id === state.selectedId);
+  const att = sel.kind === 'attempt' ? (DAG.attempts || []).find(a => a.id === sel.id) : null;
   const hideInAltView = state.view !== 'dag' && !state.drawerForcedInAltView;
   if (!att || hideInAltView) {
     drawer.classList.add('hidden');

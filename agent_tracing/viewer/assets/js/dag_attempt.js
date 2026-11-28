@@ -1,154 +1,12 @@
-function renderStrategyDag() {
-  const nodesLayer = document.getElementById('nodes-layer');
-  const edgesSvg = document.getElementById('edges-layer');
-  const toggle = document.getElementById('fold-leaves');
-  if (toggle) toggle.hidden = true;
-  const oh = ohData();
-  const snodes = (oh && oh.strategy_nodes) || [];
-  if (!snodes.length) {
-    nodesLayer.innerHTML = '<div class="empty-state">暂无策略节点记录。</div>';
-    edgesSvg.innerHTML = '';
-    return;
-  }
-
-  const kn = oh.knowledge || {};
-  const hotById = Object.fromEntries((kn.hot || []).map(h => [h.id, h]));
-  const cooledByKey = Object.fromEntries((kn.cooled || []).map(c => [c.key, c]));
-
-  const pseudoAtts = snodes.map(sn => ({ id: sn.id }));
-  const stratEdges = [];
-  for (const sn of snodes) {
-    if (sn.parent && snodes.some(p => p.id === sn.parent)) {
-      stratEdges.push({
-        source: sn.parent,
-        target: sn.id,
-        kind: 'code',
-        type: 'strategy_child',
-        color: '#14b8a6',
-        label: sn.mechanism_id || 'branch',
-        reason: sn.hypothesis || '',
-      });
-    }
-  }
-  const treeInfo = computeTreeX(pseudoAtts, stratEdges);
-  const byLayer = {};
-  for (const sn of snodes) {
-    const lk = Number(treeInfo.depth[sn.id] || 0);
-    if (!byLayer[lk]) byLayer[lk] = [];
-    byLayer[lk].push(sn);
-  }
-  const layerKeys = Object.keys(byLayer).map(Number).sort((a, b) => a - b);
-  for (const lk of layerKeys) {
-    byLayer[lk].sort((a, b) => (treeInfo.xLeft[a.id] || 0) - (treeInfo.xLeft[b.id] || 0));
-  }
-
-  const pos = {};
-  nodesLayer.innerHTML = snodes.map(sn => {
-    const x = treeInfo.xLeft[sn.id] || 0;
-    const y = (treeInfo.depth[sn.id] || 0) * (NODE_H + TREE_V_GAP);
-    pos[sn.id] = { x, y, h: NODE_H };
-    const isSel = state.drawerMode === 'strategy' && state.selectedStrategyId === sn.id;
-    const hasWarn = (sn.hot_ids || []).some(hid => hotById[hid] && hotById[hid].drift_status && hotById[hid].drift_status !== 'ok')
-      || (sn.cooled_keys || []).some(ck => cooledByKey[ck] && (cooledByKey[ck].successor || cooledByKey[ck].drift_status !== 'ok' || ['needs_revalidation', 'superseded'].includes(cooledByKey[ck].status)))
-      || Boolean(sn.plan && sn.plan.drift_status && sn.plan.drift_status !== 'ok');
-    const curTag = sn.is_current
-      ? '<span class="pill" style="background:rgba(20,184,166,.22);color:#5eead4;border-color:rgba(20,184,166,.5);font-size:10px;padding:0 5px">当前策略</span>'
-      : '';
-    const mechTag = sn.mechanism_id
-      ? `<span class="metric-chip" style="color:#5eead4;border-color:rgba(20,184,166,.35)">机制: ${esc(sn.mechanism_id)}</span>`
-      : '';
-    const planTag = sn.plan
-      ? '<span class="metric-chip">含 search-plan</span>'
-      : '';
-    const warnTag = hasWarn
-      ? '<span class="pill" style="background:rgba(245,158,11,.18);color:#fbbf24;border-color:rgba(245,158,11,.45);font-size:10px;padding:0 5px">⚠</span>'
-      : '';
-    const ports = '<span class="node-port port-in-tb"></span><span class="node-port port-out-tb"></span><span class="node-port port-in-lr"></span><span class="node-port port-out-lr"></span>';
-    return `<div class="node-card strategy-card ${sn.is_current ? 'current-strategy' : ''} ${isSel ? 'selected' : ''}"
-      style="left:${x}px;top:${y}px" data-strategy-id="${esc(sn.id)}">
-      ${ports}
-      <div class="node-head">
-        <span class="node-id" style="color:#5eead4">${esc(sn.id)} ${curTag} ${warnTag}</span>
-        <span class="status-badge ${statusClass(sn.status || 'open')}">${esc(sn.status || 'open')}</span>
-      </div>
-      <div class="node-title">${esc(sn.hypothesis || sn.id)}</div>
-      ${sn.scope ? `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;line-height:1.35">范围: ${esc(sn.scope)}</div>` : ''}
-      <div class="metric-row">${mechTag}${planTag}</div>
-      <div class="node-foot">
-        <span>候选 ${(sn.candidate_ids || []).length} · 独立Run ${(sn.standalone_run_ids || []).length}</span>
-        <span>Hot ${(sn.hot_ids || []).length} · Cooled ${(sn.cooled_keys || []).length}</span>
-      </div>
-    </div>`;
-  }).join('');
-
-  const cardsById = {};
-  nodesLayer.querySelectorAll('.strategy-card').forEach(el => {
-    const id = el.getAttribute('data-strategy-id');
-    if (!id) return;
-    cardsById[id] = el;
-    if (pos[id]) pos[id].h = el.offsetHeight || NODE_H;
-  });
-
-  let maxX = 800, maxY = 500;
-  let minX = Infinity, minY = Infinity, boundMaxX = -Infinity, boundMaxY = -Infinity;
-  let cursorY = 0;
-  for (const lk of layerKeys) {
-    let rowMaxH = NODE_H;
-    for (const sn of byLayer[lk]) {
-      const p = pos[sn.id];
-      p.y = cursorY;
-      if (cardsById[sn.id]) cardsById[sn.id].style.top = cursorY + 'px';
-      rowMaxH = Math.max(rowMaxH, p.h);
-      minX = Math.min(minX, p.x);
-      minY = Math.min(minY, p.y);
-      boundMaxX = Math.max(boundMaxX, p.x + NODE_W);
-      boundMaxY = Math.max(boundMaxY, p.y + p.h);
-      maxX = Math.max(maxX, p.x + NODE_W + 120);
-      maxY = Math.max(maxY, p.y + p.h + 120);
-    }
-    cursorY += rowMaxH + TREE_V_GAP;
-  }
-
-  let svgHtml = `<defs>
-    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#14b8a6"/>
-    </marker>
-  </defs>`;
-  for (const e of stratEdges) {
-    const p1 = pos[e.source], p2 = pos[e.target];
-    if (!p1 || !p2) continue;
-    const x1 = p1.x + NODE_W / 2;
-    const y1 = p1.y + p1.h;
-    const x2 = p2.x + NODE_W / 2;
-    const y2 = p2.y;
-    const busY = y1 + Math.min(TREE_V_GAP * 0.44, (y2 - y1) * 0.44);
-    const d = roundedOrthogonalPath([[x1, y1], [x1, busY], [x2, busY], [x2, y2]], 9);
-    svgHtml += `<path class="edge-path" d="${d}" stroke="#14b8a6" stroke-width="2.2" fill="none" marker-end="url(#arr-teal)"/>`;
-    if (e.label && e.label !== 'branch') {
-      const lx = x2;
-      const ly = busY + (y2 - busY) * 0.5;
-      const bw = Math.min(180, Math.max(44, e.label.length * 7 + 14));
-      svgHtml += `<rect x="${lx - bw / 2}" y="${ly - 9}" width="${bw}" height="18" rx="4" fill="#0f172a" stroke="#14b8a6" stroke-opacity="0.55" stroke-width="1"/>`;
-      svgHtml += `<text class="edge-label" x="${lx}" y="${ly + 3.5}" text-anchor="middle" fill="#5eead4">${esc(e.label)}</text>`;
-    }
-  }
-  edgesSvg.setAttribute('width', maxX);
-  edgesSvg.setAttribute('height', maxY);
-  edgesSvg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`);
-  edgesSvg.innerHTML = svgHtml;
-  state.nodePos = pos;
-  state.bounds = isFinite(minX)
-    ? { minX, minY, maxX: boundMaxX, maxY: boundMaxY }
-    : { minX: 0, minY: 0, maxX, maxY };
-}
-
 function renderDag() {
-  if (state.dagMode === 'strategy' && ohData()) {
-    renderStrategyDag();
+  if (state.view !== 'dag') return;
+  if (ohData()) {
+    renderUnifiedHarnessDag();
     return;
   }
   const nodesLayer = document.getElementById('nodes-layer');
   const edgesSvg = document.getElementById('edges-layer');
+  edgesSvg.style.left = '0px';
   const leaves = terminalLeaves();
   const toggle = document.getElementById('fold-leaves');
   toggle.hidden = !leaves.size || state.view !== 'dag';
@@ -156,10 +14,7 @@ function renderDag() {
   toggle.setAttribute('aria-pressed', String(state.foldLeaves));
   const attempts = visibleAttempts().filter(a => !state.foldLeaves || !leaves.has(a.id));
   if (!attempts.length) {
-    const oh = ohData();
-    nodesLayer.innerHTML = oh
-      ? '<div class="empty-state">当前项目尚无已登记候选。<button type="button" class="oh-chip-btn teal" style="margin-left:8px" onclick="switchDagMode(\'strategy\')">切换到策略树 →</button></div>'
-      : '<div class="empty-state">暂无 Attempt 记录。</div>';
+    nodesLayer.innerHTML = '<div class="empty-state">暂无 Attempt 记录。</div>';
     edgesSvg.innerHTML = '';
     return;
   }
@@ -232,7 +87,7 @@ function renderDag() {
     const isSkippedAcc = vs.accuracy_state === 'skipped'
       && (st === 'passed' || st === 'improved' || ['measured_primary', 'diagnostic_only', 'measured_unranked'].includes(vs.perf_state));
     const isInconclusiveAcc = vs.accuracy_state === 'inconclusive';
-    const isSel = att.id === state.selectedId;
+    const isSel = isSelected('attempt', att.id);
     const isDim = hl && !hl.has(att.id);
     const metrics = Object.entries(att.metrics || {}).slice(0, 3)
       .map(([k, v]) => `<span class="metric-chip">${esc(k)}: ${esc(fmtVal(v))}</span>`).join('');
