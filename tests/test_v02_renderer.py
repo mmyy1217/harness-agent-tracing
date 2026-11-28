@@ -1,0 +1,237 @@
+"""v0.2 renderer regressions: adaptive card heights and nested/empty blocks."""
+
+import json
+import re
+from pathlib import Path
+
+from agent_tracing.graph import build_dag
+from agent_tracing.ingest import ingest_payload
+from agent_tracing.renderer import render_html
+from agent_tracing.store import TraceStore
+
+
+def _embedded_dag(html_text: str) -> dict:
+    match = re.search(r"let DAG = (.*?);\nconst LIVE_API", html_text, re.S)
+    assert match, "embedded DAG JSON not found"
+    return json.loads(match.group(1))
+
+
+def test_adaptive_node_heights_and_delegated_xss_safe_selection(tmp_path: Path):
+    dag = {
+        "meta": {"title": "Adaptive heights", "trace_id": "adaptive"},
+        "attempts": [
+            {
+                "id": "A1",
+                "title": "Short card",
+                "status": "passed",
+                "actor": "main",
+                "layout": {"layer": 0, "order": 0},
+                "metrics": {"latency_ms": 1.2},
+                "stats": {"total_duration_s": 1.0, "compile_count": 1, "action_count": 2},
+                "phase_summary": {"eval": 1.0},
+                "items": [],
+                "blocks": [],
+            },
+            {
+                "id": "A2",
+                "title": "A very tall card with a long title " * 8,
+                "status": "improved",
+                "actor": "main",
+                "layout": {"layer": 1, "order": 0},
+                "metrics": {"latency_ms": 0.5, "tflops": 142.5, "memory_mb": 64},
+                "stats": {"total_duration_s": 2.0, "compile_count": 2, "action_count": 4},
+                "phase_summary": {"compile": 1.0, "eval": 1.0},
+                "items": [],
+                "blocks": [],
+            },
+        ],
+        "edges": [
+            {
+                "source": "A1",
+                "target": "A2",
+                "type": "motivated_by",
+                "label": "受启发",
+                "color": "#2563eb",
+                "kind": "causal",
+            }
+        ],
+        "global_profiling": {"total_s": 3.0, "by_phase": {"eval": 1.0, "compile": 1.0}},
+        "best_attempt_id": "A2",
+    }
+
+    html_text = render_html(dag)
+
+    # Cards are rendered first, then measured and cumulatively repositioned by real height.
+    assert "const measured = el.offsetHeight || NODE_H;" in html_text
+    assert "cursorY += rowMaxH + TREE_V_GAP;" in html_text
+    assert "cardsById[att.id].style.top = p.y + 'px';" in html_text
+    assert "maxY = Math.max(maxY, p.y + p.h + 140);" in html_text
+
+    # SVG edges anchor to each card's measured center/port, not the hardcoded NODE_H.
+    assert "const y1 = p1.y + p1.h / 2 + spread;" in html_text
+    assert "const y2 = p2.y + p2.h / 2 + spread;" in html_text
+    assert "const y1 = p1.y + p1.h;" in html_text
+    assert "p1.y + NODE_H / 2" not in html_text
+    assert "p2.y + NODE_H / 2" not in html_text
+
+    # Tree-only layout (no layout toggle), PCB orthogonal circuit routing, timeline waterfall, resizable drawer, zoom-to-cursor.
+    assert "btn-layout" not in html_text
+    assert "function computeTreeX(" in html_text
+    assert "function roundedOrthogonalPath(" in html_text
+    assert "function mergeParallelEdges(" in html_text
+    assert "function renderTimeline(" in html_text
+    assert 'id="tab-timeline"' in html_text
+    assert 'id="drawer-resizer"' in html_text
+    assert "function zoomAt(clientX, clientY, factor)" in html_text
+    assert "function fitToView()" in html_text
+
+    # Selection remains delegated through data attributes; no inline executable onclick.
+    assert 'onclick="selectAttempt(' not in html_text
+    assert "data-attempt-id=" in html_text
+    assert "addEventListener('click'" in html_text
+    assert _embedded_dag(html_text)["attempts"][1]["id"] == "A2"
+
+
+def test_empty_explicit_and_nested_parent_blocks(tmp_path: Path):
+    store = TraceStore(base_dir=tmp_path / ".agent-tracing", workspace_root=tmp_path)
+    store.init_trace("Nested Blocks", trace_id="nested")
+    ingest_payload(
+        store,
+        {
+            "schema": "agent-tracing/ingest@1",
+            "attempts": [{"id": "A1", "title": "Nested & empty", "status": "running"}],
+            "blocks": [
+                {"id": "B-PARENT", "kind": "loop", "title": "Parent Loop", "attempt_id": "A1"},
+                {
+                    "id": "B-CHILD",
+                    "kind": "loop",
+                    "title": "Child Loop",
+                    "attempt_id": "A1",
+                    "parent_block_id": "B-PARENT",
+                },
+                {"id": "B-EMPTY", "kind": "tree", "title": "Empty Tree Block", "attempt_id": "A1"},
+                {
+                    "id": "B-EMPTY-CHILD",
+                    "kind": "loop",
+                    "title": "Empty Child Block",
+                    "attempt_id": "A1",
+                    "parent_block_id": "B-EMPTY",
+                },
+            ],
+            "actions": [
+                {
+                    "primitive": "write_kernel",
+                    "title": "Parent action",
+                    "attempt_id": "A1",
+                    "block_id": "B-PARENT",
+                    "iteration": 1,
+                },
+                {
+                    "primitive": "compile",
+                    "title": "Child action",
+                    "attempt_id": "A1",
+                    "block_id": "B-CHILD",
+                    "iteration": 1,
+                },
+            ],
+        },
+    )
+
+    dag = build_dag(store)
+    blocks = dag["attempts"][0]["blocks"]
+    by_id = {blk["id"]: blk for blk in blocks}
+    assert by_id["B-CHILD"]["parent_block_id"] == "B-PARENT"
+    assert by_id["B-EMPTY-CHILD"]["parent_block_id"] == "B-EMPTY"
+    assert by_id["B-EMPTY"]["item_ids"] == []
+
+    html_text = render_html(dag)
+    embedded = _embedded_dag(html_text)
+    embedded_blocks = {blk["id"]: blk for blk in embedded["attempts"][0]["blocks"]}
+    assert embedded_blocks["B-CHILD"]["parent_block_id"] == "B-PARENT"
+    assert embedded_blocks["B-EMPTY"]["item_ids"] == []
+    assert "Empty Tree Block" in html_text
+
+    # Nested blocks are attached to their parent and rendered recursively, never duplicated
+    # at the top level. Empty explicit blocks still render with a subtle placeholder.
+    assert "const childrenByParent = {};" in html_text
+    assert "const topBlocks = blocks.filter(blk => !blk.parent_block_id || !blockById[blk.parent_block_id]);" in html_text
+    assert "function renderBlock(blk, itemLookup, childrenByParent, visited)" in html_text
+    assert "if (childBlocks.length) {" in html_text
+    assert "renderBlock(child, itemLookup, childMap, seen)" in html_text
+    assert "暂无记录" in html_text
+    assert 'data-block-id="${esc(blk.id)}"' in html_text
+
+    # XSS protections remain in place for all drawer-rendered content.
+    assert 'onclick="selectAttempt(' not in html_text
+    assert "data-attempt-id=" in html_text
+
+
+def test_timeline_nle_playhead_trackpad_zoom_and_clean_styling():
+    dag = {
+        "meta": {"title": "NLE Timeline", "trace_id": "nle-tl"},
+        "attempts": [
+            {
+                "id": "A1",
+                "title": "Long run with gap",
+                "status": "passed",
+                "actor": "main",
+                "layout": {"layer": 0, "order": 0},
+                "metrics": {"latency_ms": 1.0},
+                "stats": {"total_duration_s": 25.0, "compile_count": 1, "action_count": 2},
+                "phase_summary": {"compile": 10.0, "eval": 15.0},
+                "timeline": [
+                    {
+                        "span_id": "s1",
+                        "phase": "compile",
+                        "label": "compile",
+                        "source": "phase",
+                        "started_at": "2026-11-27T01:00:00+00:00",
+                        "ended_at": "2026-11-27T01:00:10+00:00",
+                        "duration_s": 10.0,
+                        "open": False,
+                        "color": "#3b82f6",
+                    },
+                    {
+                        "span_id": "s2",
+                        "phase": "eval",
+                        "label": "eval",
+                        "source": "item",
+                        "started_at": "2026-11-27T01:05:00+00:00",
+                        "ended_at": "2026-11-27T01:05:15+00:00",
+                        "duration_s": 15.0,
+                        "open": False,
+                        "color": "#10b981",
+                    },
+                ],
+                "items": [],
+                "blocks": [],
+            }
+        ],
+        "edges": [],
+        "global_profiling": {"total_s": 25.0, "by_phase": {"compile": 10.0, "eval": 15.0}},
+        "best_attempt_id": "A1",
+    }
+    html_text = render_html(dag)
+
+    # 1) No preset 1x/2x/4x/8x/16x/32x zoom buttons and no dashed borders in timeline CSS.
+    assert "data-tl-zoom" not in html_text
+    tl_css_start = html_text.index(".tl-toolbar {")
+    tl_css_end = html_text.index("</style>", tl_css_start)
+    tl_css = html_text[tl_css_start:tl_css_end]
+    assert "dashed" not in tl_css
+    assert "overscroll-behavior-x: contain" in tl_css
+
+    # 2) NLE playhead cross-section line + playhead-centered zoom + Safari/Chrome trackpad pinch & native pan.
+    assert "function setTimelinePlayheadAtClientX(" in html_text
+    assert "function applyTimelineZoom(" in html_text
+    assert "function updateTimelinePlayheadDom(" in html_text
+    assert "tl-playhead-line" in html_text
+    assert "tl-playhead-cap" in html_text
+    assert "if (!e.ctrlKey && !e.metaKey) return;" in html_text
+    assert "addEventListener('gesturechange'" in html_text
+    assert "Math.max(3, availLinearW / normalTotalSec)" not in html_text
+
+    # 3) Compressed gap bands & heads both carry hover detail tooltips and double-click expand.
+    assert "closest('.tl-bar, .tl-break-band, .tl-break-head')" in html_text
+    assert "data-tl-break-mid=" in html_text
+    assert "已省略空闲时段" in html_text

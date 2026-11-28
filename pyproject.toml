@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-tracing"
+version = "0.2.0"
+description = "Lightweight, pluggable DAG tracing and phase profiling tool for KernelAgents."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+classifiers = [
+    "Operating System :: OS Independent",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+]
+
+[project.scripts]
+agent-trace = "agent_tracing.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["agent_tracing*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
