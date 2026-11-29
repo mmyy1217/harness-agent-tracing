@@ -847,3 +847,20 @@
   .mx-delta.good { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.32); }
 
   .cand-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+
+  .tl-slice-activities:not([hidden]) {
+    display: grid; gap: 4px; width: 100%; max-height: 8rem; overflow: auto;
+    border-top: 1px solid var(--border); padding-top: 7px; font-size: 12px;
+  }
+  .tl-slice-activities time, .tl-task-clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tl-task-label { cursor: default; font-size: 13px; }
+  .tl-task-clock { font-size: 11px; }
+  .tl-task-label .tl-mini-chip { align-self: flex-start; }
+  .tl-detail-link { padding: 2px 5px; font-size: 11px; color: #93c5fd; }
+  .tl-task-lane { min-height: 68px; }
+  .tl-lane .tl-bar { cursor: crosshair; padding-inline: 0; }
+  .tl-bar-text { padding-inline: 3px; }
+  .tl-task-lane .source-run { top: 6px; height: 17px; opacity: .86; }
+  .tl-task-lane .source-res { top: 27px; height: 6px; background: #f59e0b; }
+  .tl-task-lane .source-job { top: 37px; height: 15px; }
+  .tl-task-lane .source-receipt { top: 56px; height: 8px; }

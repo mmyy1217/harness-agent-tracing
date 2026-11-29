@@ -129,7 +129,7 @@ function renderHeader() {
     bestEl.style.display = 'inline-flex';
     const parts = [];
     if (DAG.selected_attempt_id) {
-      parts.push(`✓ 当前交付 ${DAG.selected_attempt_id}`);
+      parts.push(`✓ 交付: ${DAG.selected_attempt_id}`);
     }
     if (DAG.promoted_attempt_id) {
       parts.push(`⬆ promoted ${DAG.promoted_attempt_id}`);
@@ -836,7 +836,7 @@ tlViewEl.addEventListener('mousedown', e => {
     scroller.classList.add('panning');
     return;
   }
-  if (e.button === 0 && e.target.closest('.tl-ruler-track')) {
+  if (e.button === 0 && e.target.closest('.tl-ruler-track, .tl-lane')) {
     e.preventDefault();
     state.tlScrubbing = true;
     setTimelinePlayheadAtClientX(e.clientX);
@@ -876,6 +876,7 @@ tlViewEl.addEventListener('click', e => {
   // Click anywhere in the lanes or ruler places/moves the video-editor playhead line.
   if (e.target.closest('.tl-lane') || e.target.closest('.tl-ruler-track')) {
     setTimelinePlayheadAtClientX(e.clientX);
+    return;
   }
   const stratHit = e.target.closest('[data-strategy-id]');
   if (stratHit) {

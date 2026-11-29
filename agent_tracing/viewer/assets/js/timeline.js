@@ -34,6 +34,32 @@ function pickNiceTickStep(rawStepSec) {
   return Math.ceil(rawStepSec / 3600) * 3600;
 }
 
+function runActivity(run) {
+  const stages = {
+    'prepare-environment': '准备环境', 'establish-baseline': '确定评测基线',
+    'port-baseline': '移植基线', analysis: '分析优化方案', develop: '开发候选',
+  };
+  const operations = {'verify-only': '复测候选', 'collect-only': '采集诊断数据', 'implement-and-validate': '开发与验证'};
+  const activity = operations[run.operation] || stages[run.stage] || run.stage || '任务';
+  const outputs = run.produced_candidate_ids || [];
+  const candidates = [run.input_candidate_id, outputs.join('、')].filter(Boolean).join(' → ');
+  return [activity, candidates || run.evaluated_candidate_id].filter(Boolean).join(' · ');
+}
+
+function renderSliceActivities(axis, time) {
+  const active = axis.allSpans.filter(sp => sp.startMs <= time && (time < sp.endMs || (sp.open && time === sp.endMs)));
+  if (!active.length) return '此刻没有可定位的活动记录';
+  return active.map(sp => {
+    const owner = sp.runId || sp.attemptId;
+    let label = sp.label || phaseLabel(sp.phase);
+    if (sp.layer === 'reservation') label = '预留资源 · ' + (sp.res.pool || sp.res.reservation_id);
+    if (sp.layer === 'job') label = '作业 · ' + sp.job.job_id;
+    if (sp.layer === 'receipt') label = '验证回执 · ' + sp.rec.request_id;
+    const end = sp.open ? '上次同步仍在进行' : fmtClock(sp.endMs);
+    return `<span><b>${esc(owner)}</b>　${esc(label)}　<time>${esc(fmtClock(sp.startMs))}–${esc(end)}</time></span>`;
+  }).join('');
+}
+
 function renderTimelinePlayheadStatusHtml() {
   const axis = state.tlAxis;
   if (!axis || state.tlPlayheadMs == null || !isFinite(state.tlPlayheadMs)) {
@@ -48,6 +74,11 @@ function renderTimelinePlayheadStatusHtml() {
 
 function updateTimelinePlayheadDom() {
   const axis = state.tlAxis;
+  const activities = document.getElementById('tl-slice-activities');
+  if (activities) {
+    activities.hidden = !axis || state.tlPlayheadMs == null;
+    if (!activities.hidden) activities.innerHTML = renderSliceActivities(axis, state.tlPlayheadMs);
+  }
   const line = document.getElementById('tl-playhead-line');
   const cap = document.getElementById('tl-playhead-cap');
   const statusEl = document.getElementById('tl-playhead-status');
@@ -225,8 +256,8 @@ function renderTimelineEngine(el, opts, config) {
     const dtSec = (e - s) / 1000;
     if (dtSec <= 0) continue;
     const active = activeCounts.size > 0;
-    const compressThreshold = active ? 35 : 12;
-    const compressed = Boolean(state.tlCompressGaps && dtSec > compressThreshold);
+    const compressThreshold = 12;
+    const compressed = Boolean(state.tlCompressGaps && !active && dtSec > compressThreshold);
     let activeLabels = null;
     if (compressed && active) {
       activeLabels = [];
@@ -298,6 +329,9 @@ function renderTimelineEngine(el, opts, config) {
   const gridTicks = [];
   let lastTickX = -999;
   const breakBands = [];
+  const tickLabel = ms => config.wallClock && tickStepSec >= 1
+    ? fmtClock(ms)
+    : fmtTickLabel((ms - minMs) / 1000, tickStepSec);
 
   for (const sg of axisSegs) {
     if (sg.compressed) {
@@ -306,7 +340,7 @@ function renderTimelineEngine(el, opts, config) {
       continue;
     }
     if (sg.x0 - lastTickX >= 78) {
-      gridTicks.push({ x: sg.x0, label: fmtTickLabel((sg.s - minMs) / 1000, tickStepSec) });
+      gridTicks.push({ x: sg.x0, label: tickLabel(sg.s) });
       lastTickX = sg.x0;
     }
     const firstMultiple = Math.ceil((sg.s - minMs) / tickStepMs) * tickStepMs;
@@ -315,13 +349,13 @@ function renderTimelineEngine(el, opts, config) {
       if (tms <= sg.s) continue;
       const tx = sg.x0 + ((tms - sg.s) / (sg.e - sg.s)) * sg.w;
       if (tx - lastTickX >= 74 && sg.x1 - tx >= 24) {
-        gridTicks.push({ x: tx, label: fmtTickLabel(relMs / 1000, tickStepSec) });
+        gridTicks.push({ x: tx, label: tickLabel(tms) });
         lastTickX = tx;
       }
     }
   }
   if (endX - lastTickX >= 58) {
-    gridTicks.push({ x: endX, label: fmtTickLabel(totalSpanSec, tickStepSec) });
+    gridTicks.push({ x: endX, label: tickLabel(maxMs) });
   }
 
   function breakTipAttrs(sg) {
@@ -359,13 +393,14 @@ function renderTimelineEngine(el, opts, config) {
       <span id="tl-playhead-status">${renderTimelinePlayheadStatusHtml()}</span>
       ${rightMetaHtml}
       <span class="pill" title="协调者时间轴总跨度">${esc(fmtClock(minMs))} → ${esc(fmtClock(maxMs))} (${fmtDur(totalSpanSec)})</span>
-      <button type="button" class="${state.tlCompressGaps ? 'active' : ''}" data-tl-compress="1">省略长时段 (...)</button>
+      <button type="button" class="${state.tlCompressGaps ? 'active' : ''}" data-tl-compress="1">折叠空白时段</button>
       <button type="button" data-tl-fit="1" title="重置缩放并适应窗口 (0)">适应视图</button>
-    </div>`;
+    </div>
+    <div id="tl-slice-activities" class="tl-slice-activities" aria-label="截面活动" hidden></div>`;
 
   const gridInnerHtml = `
     <div class="tl-ruler-row">
-      <div class="tl-corner"><span>${esc(cornerLabel)}</span><span>耗时</span></div>
+      <div class="tl-corner"><span>${esc(cornerLabel)}</span><span>${config.wallClock ? '本地时间' : '耗时'}</span></div>
       <div class="tl-ruler-track" style="width:${trackW}px">${rulerHtml}</div>
     </div>
     ${rowsHtml}
@@ -609,7 +644,6 @@ function renderHarnessTimeline(el, tl, opts) {
   const summary = tl.summary || {};
   const refEndMs = tl.reference_end_at ? Date.parse(tl.reference_end_at) : NaN;
   const allSpans = [];
-  const usedPhases = new Set();
   const usedOutcomes = new Map();
   let hasReservations = false;
   let hasAlignedReceipts = false;
@@ -631,7 +665,7 @@ function renderHarnessTimeline(el, tl, opts) {
         runId: run.run_id,
         phase: run.phase || 'other',
         color: phaseColor(run.phase || 'other'),
-        label: `${run.stage}${run.operation ? ' / ' + run.operation : ''}`,
+        label: runActivity(run),
         open: run.timing_status === 'open',
         isPoint,
         duration_s: run.duration_s,
@@ -641,7 +675,6 @@ function renderHarnessTimeline(el, tl, opts) {
       };
       bars.push(entry);
       allSpans.push(entry);
-      usedPhases.add(entry.phase);
     }
 
     for (const res of (run.reservations || [])) {
@@ -733,57 +766,26 @@ function renderHarnessTimeline(el, tl, opts) {
   });
 
   const legendItems = [];
-  for (const ph of usedPhases) {
-    legendItems.push(`<span class="tl-legend-item"><span class="tl-dot" style="background:${phaseColor(ph)}"></span>${esc(phaseLabel(ph))} (调度)</span>`);
+  legendItems.push('<span class="tl-legend-item">任务调度窗</span>');
+  if (hasReservations) legendItems.push('<span class="tl-legend-item"><i class="tl-dot" style="background:#f59e0b"></i>资源预留</span>');
+  for (const [label, color] of usedOutcomes) {
+    legendItems.push(`<span class="tl-legend-item"><i class="tl-dot" style="background:${color}"></i>作业 · ${esc(label)}</span>`);
   }
-  if (hasReservations) {
-    legendItems.push('<span class="tl-legend-item"><span class="tl-dot" style="background:rgba(245,158,11,0.35);border:1px solid #f59e0b"></span>已预留设备时段</span>');
-  }
-  for (const [ocLabel, ocColor] of usedOutcomes.entries()) {
-    legendItems.push(`<span class="tl-legend-item"><span class="tl-dot" style="background:${ocColor}"></span>${esc(ocLabel)}</span>`);
-  }
-  if (hasAlignedReceipts) {
-    legendItems.push('<span class="tl-legend-item"><span class="tl-dot" style="background:#10b981"></span>验证回执 (已对齐)</span>');
-  }
+  if (hasAlignedReceipts) legendItems.push('<span class="tl-legend-item">已对齐回执</span>');
 
   const covPill = `<span class="pill" title="已记录用时为并发去重活跃墙钟；任务累计时长含并行重叠">${summary.timed_run_count || 0}/${summary.run_count || 0} 个任务有计时 · 已记录用时 ${fmtDur(summary.active_wall_union_s || 0)} · 累计 ${fmtDur(summary.cumulative_run_s || 0)}</span>`;
 
   const renderableRows = rowModels.map(({ run, bars }) => ({
     renderRow(ctx, bgGridHtml, trackW) {
       const isSel = isSelected('run', run.run_id);
-      const stTxt = run.disposition ? `closed:${run.disposition}` : run.lifecycle_status;
       const durTxt = run.timing_status === 'timed' && run.duration_s != null
         ? fmtDur(run.duration_s)
         : timingStatusLabel(run.timing_status);
-      const nodeChip = run.search_node_id ? `<span class="tl-mini-chip teal">${esc(run.search_node_id)}</span>` : '';
-      const opChip = `<span class="tl-mini-chip">${esc(run.stage)}${run.operation ? '/' + esc(run.operation) : ''}</span>`;
-      const candChips = [];
-      const inId = run.input_candidate_id || null;
-      const evId = run.evaluated_candidate_id || null;
-      const prods = Array.isArray(run.produced_candidate_ids) ? run.produced_candidate_ids : [];
-      if (!prods.length && evId && (!inId || inId === evId)) {
-        candChips.push(`<span class="tl-mini-chip green" title="仅复测验证 ${esc(evId)}，未产出新候选">复测 ${esc(evId)}</span>`);
-      } else if (inId && prods.length) {
-        candChips.push(`<span class="tl-mini-chip blue" title="任务输入 ${esc(inId)}，产出 ${esc(prods.join(', '))}">输入 ${esc(inId)} → 产出 ${esc(prods.join(','))}</span>`);
-        if (evId) {
-          candChips.push(`<span class="tl-mini-chip green" title="本任务实际评测的候选">评测 ${esc(evId)}</span>`);
-        }
-      } else if (!inId && prods.length) {
-        candChips.push(`<span class="tl-mini-chip blue">产出 ${esc(prods.join(','))}</span>`);
-        if (evId) {
-          candChips.push(`<span class="tl-mini-chip green" title="本任务实际评测的候选">评测 ${esc(evId)}</span>`);
-        }
-      } else if (inId && !evId && !prods.length) {
-        candChips.push(`<span class="tl-mini-chip">基于 ${esc(inId)}</span>`);
-      } else {
-        if (inId) candChips.push(`<span class="tl-mini-chip">输入 ${esc(inId)}</span>`);
-        if (evId) candChips.push(`<span class="tl-mini-chip green">评测 ${esc(evId)}</span>`);
-      }
       const unalignedRecDur = (run.receipt_spans || [])
         .filter(r => r.clock_domain !== 'coordinator_aligned' && r.duration_s != null)
         .reduce((s, r) => s + Number(r.duration_s || 0), 0);
       const recChip = unalignedRecDur > 0
-        ? `<span class="tl-mini-chip amber" title="仅记录进程耗时或远端时钟，未推测起止时刻叠加到协调者轴">回执 ${fmtDur(unalignedRecDur)}</span>`
+        ? `<span class="tl-mini-chip amber" title="仅记录进程耗时或远端时钟，未推测起止时刻叠加到协调者轴">回执仅有耗时 ${fmtDur(unalignedRecDur)}</span>`
         : '';
 
       let barsHtml = '';
@@ -805,7 +807,7 @@ function renderHarnessTimeline(el, tl, opts) {
             cls += ' source-run';
             tipHead = `${run.run_id} · ${sp.label} (${sp.open ? '进行中' : fmtDur(sp.duration_s || 0)})`;
             tipBody = `协调者调度窗: +${relStart} → +${relEnd} (${fmtClock(sp.startMs)} → ${fmtClock(sp.endMs)})${sp.open ? ' · 截至上次同步仍在进行中' : ''}`;
-            inlineTxt = w >= 72 ? `${run.stage} ${sp.open ? '进行中' : fmtDur(sp.duration_s || 0)}` : '';
+            inlineTxt = w >= 72 ? `${sp.label} ${sp.open ? '进行中' : fmtDur(sp.duration_s || 0)}` : '';
           } else if (sp.layer === 'reservation') {
             cls += ' source-res';
             bgStyle = '';
@@ -842,21 +844,19 @@ function renderHarnessTimeline(el, tl, opts) {
       }
 
       const emptyLaneMsg = !bars.length
-        ? `<div class="tl-untimed-msg">${esc(timingStatusLabel(run.timing_status))}${run.ended_at ? ' · 终态于 ' + esc(fmtShortIso(run.ended_at)) : ''}（点击查看详情）</div>`
+        ? `<div class="tl-untimed-msg">${esc(timingStatusLabel(run.timing_status))}${run.ended_at ? ' · 终态于 ' + esc(fmtShortIso(run.ended_at)) : ''}（缺少可定位区间）</div>`
         : '';
 
       return `<div class="tl-row ${isSel ? 'selected' : ''}">
-        <div class="tl-session-cell" data-run-id="${esc(run.run_id)}" title="${esc(run.run_id + ': ' + (run.summary || run.stage))}">
-          <div class="tl-session-top">
-            <span class="tl-session-id">${esc(run.run_id)}</span>
-            <span style="display:inline-flex;align-items:center;gap:5px">
-              <span class="status-badge ${statusClass(run.lifecycle_status)}">${esc(stTxt)}</span>
-              <span style="font-family:monospace;font-size:10.5px;color:var(--muted)">${esc(durTxt)}</span>
-            </span>
+        <div class="tl-session-cell tl-task-label">
+          <div class="tl-session-top"><strong>${esc(runActivity(run))}</strong>
+            <button type="button" class="tl-detail-link" data-run-id="${esc(run.run_id)}" aria-label="${esc(run.run_id)} 详情">详情</button>
           </div>
-          <div class="tl-row-meta">${nodeChip}${opChip}${candChips.join('')}${recChip}</div>
+          <div class="tl-task-clock">${esc(run.run_id)} · ${esc(durTxt)}</div>
+          <div class="tl-task-clock">${esc(run.admitted_at ? fmtClock(Date.parse(run.admitted_at)) : '起点未知')}–${esc(run.ended_at ? fmtClock(Date.parse(run.ended_at)) : timingStatusLabel(run.timing_status))}</div>
+          ${recChip}
         </div>
-        <div class="tl-lane" data-run-id="${esc(run.run_id)}" style="width:${trackW}px">${bgGridHtml || ''}${barsHtml}${emptyLaneMsg}</div>
+        <div class="tl-lane tl-task-lane" style="width:${trackW}px">${bgGridHtml || ''}${barsHtml}${emptyLaneMsg}</div>
       </div>`;
     },
   }));
@@ -865,7 +865,8 @@ function renderHarnessTimeline(el, tl, opts) {
     allSpans,
     rows: renderableRows,
     legendItems,
-    cornerLabel: `Runs (${runs.length})`,
+    cornerLabel: `任务（${runs.length}）`,
+    wallClock: true,
     rightMetaHtml: covPill,
     allowUntimedRows: true,
     bottomHtml: renderHarnessTimingSectionHtml(tl),
