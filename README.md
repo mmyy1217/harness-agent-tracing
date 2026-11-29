@@ -19,71 +19,31 @@
 
 > **双轨隔离铁律**：在已启用 Operator Harness 的项目中，使用 Harness 受管技能 **`$harness-tracing-show`** 与 **`agent-trace sync-harness`** 幂等派生视图；**不要**再在同工作区挂载通用 `$agent-tracing` 或手动运行 `agent-trace init/attempt/run` 向 Harness 托管 trace 双写事件（CLI 内置了冲突保护拦截）。
 
-### 1. 安装 `operator-harness` 分支 CLI（工作区仅需安装一次）
+### 1. 确认开启并取得实时链接
 
-仅依赖 **Python 3.9+ 标准库**，零第三方包：
+安装含固定版追踪包的 Operator Harness 后，在建项目或接入项目的独立追问中选择「开启」，也可以随时调用 **`$harness-tracing-show`**。一次确认会让 agent 安装或复用 Harness 配套的 CLI，校验版本、开启项目并发回本机实时链接。新项目先显示等待页面，第一次同步后出现演进图；已有项目从现存账本导入。需要解释优化取舍时使用 **`$harness-tracing-explain`**。
+
+命令行的等价入口为：
 
 ```bash
-# 推荐：可编辑源码安装（后续直接 `agent-trace upgrade` 拉取更新）
-git clone -b operator-harness https://github.com/mmyy1217/harness-agent-tracing.git ~/.local/share/harness-agent-tracing
-python3 -m pip install -e ~/.local/share/harness-agent-tracing
-agent-trace --version
+python3 .agents/skills/harness-tracing-show/scripts/enable.py \
+  --workspace . --project <project_id> --owner <owner>
 ```
 
-如果不需要保留源码目录，也可以直接 `pip` 安装：
+### 2. 查看、升级或关闭
+
+工作区按固定版本共享 CLI，每个项目单独设置开关。已启用项目接收或晋升候选后自动同步。再次查看时，以下预览命令会复用或启动服务，并输出 `live_url` 和可用的离线页面路径。
 
 ```bash
-python3 -m pip install "git+https://github.com/mmyy1217/harness-agent-tracing.git@operator-harness"
-```
-
-### 2. 按项目开启白盒追踪
-
-安装与启用分离：未启用的 Harness 项目零依赖、零开销；需要可视化的项目按项目粒度独立开启。
-
-- **方式 A（推荐，对话式）**：在 Operator Harness 工作区打开 Codex / Agent，直接输入 **`$harness-tracing-show`**（或在运行 `$harness-automatic` / `$harness-resume` 时说明“开启白盒追踪”），由受管技能自动完成状态检查、启用与存量追平。 要解释某版的优化、父子 Diff 和交付取舍，使用 **`$harness-tracing-explain`**。
-- **方式 B（命令行）**：
-
-```bash
-# 1) 只读检查 CLI 与当前项目配置
-python3 .agents/skills/harness-new-project/scripts/projectctl.py \
-  --workspace . --project <project_id> tracing status
-
-# 2) 按项目开启追踪（所有私有产物固定落在 .workspace/<project_id>/tracing/）
-python3 .agents/skills/harness-new-project/scripts/projectctl.py \
-  --workspace . --project <project_id> --owner <owner> tracing enable
-```
-
-开启后，每当 `searchctl.py apply` 成功落盘 `accept` 或 `promote-candidate` 时，Harness 会自动触发一次幂等 `agent-trace sync-harness` 更新事件与离线 `index.html`。**同步异常绝不回滚已提交的 Harness 账本**，后续可随时手动重试追平。
-
-### 3. 查看水位、手动同步、预览与升级
-
-```bash
-# 只读查看当前项目追踪状态、同步水位、告警与离线页面路径
-python3 .agents/skills/harness-resume/scripts/searchctl.py \
-  --workspace . --project <project_id> tracing-status
-
-# 手动同步 / 存量历史追平 / 升级前端后重绘（严格幂等，无需重跑 NPU 作业）
-agent-trace --dir .workspace/<project_id>/tracing \
-  --trace harness-<project_id> \
-  sync-harness --project-dir .workspace/<project_id>
-
-# 打开单文件离线页面（可直接发给同事评审，零外部依赖）
-open .workspace/<project_id>/tracing/traces/harness-<project_id>/index.html
-
-# 启动本地实时预览服务（边跑 $harness-automatic 边看 DAG 与时间线刷新）
-agent-trace --dir .workspace/<project_id>/tracing \
-  --trace harness-<project_id> \
-  serve --port 8765
-
-# 升级 CLI 与前端视图（升级后重跑一次 sync-harness 即按 VIEWER_ASSETS_SIG 自动重绘）
-agent-trace upgrade
-
-# 关闭项目追踪（保留历史账本与已生成的离线页面）
+python3 .agents/skills/harness-tracing-show/scripts/preview.py --workspace . --project <project_id>
+python3 .agents/skills/harness-resume/scripts/searchctl.py --workspace . --project <project_id> tracing-status
 python3 .agents/skills/harness-new-project/scripts/projectctl.py \
   --workspace . --project <project_id> --owner <owner> tracing disable
 ```
 
-### 4. Operator Harness 专属视图特性
+升级受管 Harness 技能后，对要切换版本的项目重跑 enable.py。旧版 Harness 工作区若没有这个入口，可先升级受管技能，或沿用其已配置的独立 CLI。
+
+### 3. Operator Harness 专属视图特性
 
 | 视图模块 | 展示与还原内容 |
 | --- | --- |
@@ -106,7 +66,7 @@ python3 .agents/skills/harness-new-project/scripts/projectctl.py \
 请读取 https://raw.githubusercontent.com/mmyy1217/harness-agent-tracing/operator-harness/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
 ```
 
-- **方式 B（手动安装）**：完成上文 `pip install -e` 后运行 `agent-trace doctor` 验证 CLI 与 Skill 挂载。
+- **方式 B（手动安装）**：在本仓库运行 `python3 -m pip install -e .` 后运行 `agent-trace doctor` 验证 CLI 与 Skill 挂载。
 
 ### 2. 开始追踪与常用 CLI
 
