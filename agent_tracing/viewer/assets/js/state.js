@@ -135,7 +135,7 @@ const JOB_OUTCOME_META = {
   guard_exited_no_worker: { label: '执行前退出，任务未启动', color: '#f59e0b' },
   env_or_launch_failed: { label: '环境/启动失败，任务未启动', color: '#ea580c' },
   unacquired: { label: '已结算 0 用量', color: '#d97706' },
-  terminal_unsettled: { label: '已结束，资源待结算', color: '#a78bfa' },
+  terminal_unsettled: { label: '已结束，资源待结算', color: 'var(--day-purple, #a78bfa)' },
   unknown: { label: '执行状态未知', color: '#64748b' },
   in_flight: { label: '设备任务进行中', color: '#3b82f6' },
 };
@@ -250,10 +250,10 @@ function harnessTimelineData() {
 }
 
 function catStyle(cat) {
-  const raw = (DAG.categories && DAG.categories[cat]) || { label: cat, color: '#94a3b8', bg: '#1e293b', border: '#475569' };
+  const raw = (DAG.categories && DAG.categories[cat]) || { label: cat, color: 'var(--day-secondary, #94a3b8)', bg: 'var(--day-subtle, #1e293b)', border: '#475569' };
   return {
     label: raw.label || cat,
-    color: raw.color || '#94a3b8',
+    color: raw.color || 'var(--day-secondary, #94a3b8)',
     bg: 'rgba(148, 163, 184, 0.12)',
     border: raw.color || '#475569',
   };

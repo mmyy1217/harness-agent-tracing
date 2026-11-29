@@ -472,19 +472,19 @@ function renderCandidateSubCardHtml(att, model, hl) {
 
   const candEntries = (model.candGroupEntries && model.candGroupEntries.get(att.id)) || [];
   const gTags = model.multiCmpGroups && candEntries.length === 1
-    ? `<span class="pill" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,.4)" title="所属评测组 ${esc(candEntries[0].group.group_id)}">${esc(candEntries[0].group.group_id)}</span>`
+    ? `<span class="pill" style="font-size:10px;padding:0 5px;color:var(--day-teal, #5eead4);border-color:rgba(20,184,166,.4)" title="所属评测组 ${esc(candEntries[0].group.group_id)}">${esc(candEntries[0].group.group_id)}</span>`
     : '';
   const promTag = isPromoted
-    ? `<span class="pill" title="${esc((DAG.promoted_info && DAG.promoted_info.reason) || 'tree.best (promote-candidate)')}" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>`
+    ? `<span class="pill" title="${esc((DAG.promoted_info && DAG.promoted_info.reason) || 'tree.best (promote-candidate)')}" style="background:rgba(139,92,246,.22);color:var(--day-purple, #c4b5fd);border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>`
     : '';
   const selTag = isSelectedDelivery
-    ? '<span class="pill" style="background:rgba(59,130,246,.22);color:#93c5fd;border-color:rgba(59,130,246,.5);font-size:10px;padding:0 5px">当前交付</span>'
+    ? '<span class="pill" style="background:rgba(59,130,246,.22);color:var(--day-blue, #93c5fd);border-color:rgba(59,130,246,.5);font-size:10px;padding:0 5px">当前交付</span>'
     : '';
   const diagTag = isDiagOnly
-    ? '<span class="pill" style="background:rgba(245,158,11,.16);color:#fde68a;border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">仅诊断</span>'
+    ? '<span class="pill" style="background:rgba(245,158,11,.16);color:var(--day-amber, #fde68a);border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">仅诊断</span>'
     : '';
   const blkTag = hasBlocked
-    ? '<span class="pill" style="background:rgba(249,115,22,.2);color:#fdba74;border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">阻塞</span>'
+    ? '<span class="pill" style="background:rgba(249,115,22,.2);color:var(--day-orange, #fdba74);border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">阻塞</span>'
     : '';
 
   // Show concrete per-group metrics directly instead of hiding behind cryptic multi-group jargon;
@@ -519,11 +519,11 @@ function renderCandidateSubCardHtml(att, model, hl) {
       .map(([k, v]) => `<span class="metric-chip">${esc(k)}: ${esc(fmtVal(v))}</span>`).join('');
   }
   const emptyMetricTxt = vs.perf_state === 'failed'
-    ? '<span style="font-size:10.5px;color:#fca5a5">测速失败</span>'
+    ? '<span style="font-size:10.5px;color:var(--day-red, #fca5a5)">测速失败</span>'
     : (vs.perf_state === 'skipped_after_failure'
-      ? '<span style="font-size:10.5px;color:#fca5a5">前置失败·跳过测速</span>'
+      ? '<span style="font-size:10.5px;color:var(--day-red, #fca5a5)">前置失败·跳过测速</span>'
       : (vs.perf_state === 'blocked'
-        ? '<span style="font-size:10.5px;color:#fdba74">复测阻塞</span>'
+        ? '<span style="font-size:10.5px;color:var(--day-orange, #fdba74)">复测阻塞</span>'
         : '<span style="font-size:10.5px;color:var(--muted)">未上板测速</span>'));
 
   const codeParents = model.codeParentsByCand.get(att.id) || [];
@@ -739,13 +739,13 @@ function renderUnifiedHarnessDag() {
     );
 
     const curTag = sn.is_current
-      ? '<span class="pill" style="background:rgba(20,184,166,.22);color:#5eead4;border-color:rgba(20,184,166,.5);font-size:10px;padding:0 5px">当前策略</span>'
+      ? '<span class="pill" style="background:rgba(20,184,166,.22);color:var(--day-teal, #5eead4);border-color:rgba(20,184,166,.5);font-size:10px;padding:0 5px">当前策略</span>'
       : '';
     const warnTag = hasWarn
-      ? '<span class="pill" style="background:rgba(245,158,11,.18);color:#fbbf24;border-color:rgba(245,158,11,.45);font-size:10px;padding:0 5px">⚠</span>'
+      ? '<span class="pill" style="background:rgba(245,158,11,.18);color:var(--day-amber, #fbbf24);border-color:rgba(245,158,11,.45);font-size:10px;padding:0 5px">⚠</span>'
       : '';
     const mechTag = sn.mechanism_id
-      ? `<span class="metric-chip" style="color:#5eead4;border-color:rgba(20,184,166,.35)">${esc(sn.mechanism_id)}</span>`
+      ? `<span class="metric-chip" style="color:var(--day-teal, #5eead4);border-color:rgba(20,184,166,.35)">${esc(sn.mechanism_id)}</span>`
       : '';
 
     const cands = sn.candidates || [];
@@ -810,7 +810,7 @@ function renderUnifiedHarnessDag() {
     const gutterStyle = gutterPad > 0 ? ` style="padding-left:${gutterPad}px"` : '';
     return `<div class="${cardCls}" style="left:${x}px;top:${y}px" ${stratAttr} data-compound-id="${esc(sn.id)}">
       <div class="node-head">
-        <span class="node-id" style="color:#5eead4">${esc(idLabel)} ${curTag}${warnTag}</span>
+        <span class="node-id" style="color:var(--day-teal, #5eead4)">${esc(idLabel)} ${curTag}${warnTag}</span>
         <span class="status-badge ${statusClass(sn.status || 'open')}">${esc(sn.status || 'open')}</span>
       </div>
       <div class="node-title" title="${esc(sn.hypothesis || idLabel)}">${esc(sn.hypothesis || idLabel)}</div>
@@ -934,15 +934,15 @@ function renderUnifiedSvgEdges() {
     </marker>
   </defs>`;
   const candDefs = `<defs>
-    <marker id="arr-absorbed" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34d399"/></marker>
+    <marker id="arr-absorbed" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--day-green, #34d399)"/></marker>
     <marker id="arr-code" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
       <path d="M 0 1.0 L 9.2 5 L 0 9.0 z" fill="#3b82f6"/>
     </marker>
     <marker id="arr-code-soft" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 0 1.2 L 9.0 5 L 0 8.8 z" fill="#60a5fa"/>
+      <path d="M 0 1.2 L 9.0 5 L 0 8.8 z" fill="var(--day-blue, #60a5fa)"/>
     </marker>
     <marker id="arr-code-active" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="8.5" markerHeight="8.5" orient="auto">
-      <path d="M 0 1.0 L 9.2 5 L 0 9.0 z" fill="#60a5fa"/>
+      <path d="M 0 1.0 L 9.2 5 L 0 9.0 z" fill="var(--day-blue, #60a5fa)"/>
     </marker>
     <marker id="arr-code-child" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="7.8" markerHeight="7.8" orient="auto">
       <path d="M 0 1.0 L 9.2 5 L 0 9.0 z" fill="#38bdf8"/>
@@ -1511,7 +1511,7 @@ function renderUnifiedSvgEdges() {
       dotR = fs.focused ? 3.8 : 3.2;
       dashAttr = 'stroke-dasharray="5,4"';
     } else if (fs.focused && fs.upstream) {
-      strokeCol = '#60a5fa';
+      strokeCol = 'var(--day-blue, #60a5fa)';
       arrId = 'arr-code-active';
       sw = 2.6;
       opacity = 1.0;
@@ -1525,7 +1525,7 @@ function renderUnifiedSvgEdges() {
       dotR = 3.5;
       dashAttr = '';
     } else if (fs.focused) {
-      strokeCol = '#60a5fa';
+      strokeCol = 'var(--day-blue, #60a5fa)';
       arrId = 'arr-code-active';
       sw = 2.3;
       opacity = 0.96;
@@ -1539,7 +1539,7 @@ function renderUnifiedSvgEdges() {
       dotR = dimmed ? 2.8 : 3.6;
       dashAttr = '';
     } else {
-      strokeCol = '#60a5fa';
+      strokeCol = 'var(--day-blue, #60a5fa)';
       arrId = 'arr-code-soft';
       sw = dimmed ? 1.5 : 1.8;
       opacity = dimmed ? 0.14 : 0.72;
@@ -1548,7 +1548,7 @@ function renderUnifiedSvgEdges() {
     }
 
     const foldNote = (srcA.folded || dstA.folded) ? '（含已折叠端点，点击展开）' : '';
-    if (e.type === 'absorbed') { strokeCol = '#34d399'; arrId = 'arr-absorbed'; }
+    if (e.type === 'absorbed') { strokeCol = 'var(--day-green, #34d399)'; arrId = 'arr-absorbed'; }
     const kindLbl = e.type === 'absorbed' ? '吸收优化 (absorbed)' : it.isPivot ? '失败转向 (pivoted_from)' : '代码继承 (code_from)';
     const tipHead = esc(`${e.source} → ${e.target} · ${kindLbl}${foldNote}`);
     const tipBody = esc(e.reason || (it.isPivot ? `转向自 ${e.source}` : `代码继承自 ${e.source}`));
@@ -1556,7 +1556,7 @@ function renderUnifiedSvgEdges() {
     candSvgHtml += `<g class="edge-group" opacity="${opacity}" style="color:${strokeCol}">
       <path class="edge-hit" d="${dHit}" fill="none" stroke="transparent" stroke-width="10" data-tip-head="${tipHead}" data-tip-body="${tipBody}"></path>
       <path class="edge-line" d="${d}" stroke="${strokeCol}" stroke-width="${sw}" ${dashAttr} fill="none" marker-end="url(#${arrId})"/>
-      <circle cx="${pts[0][0].toFixed(1)}" cy="${pts[0][1].toFixed(1)}" r="${dotR}" fill="${strokeCol}" stroke="#0b101b" stroke-width="1.4" style="pointer-events:none"/>
+      <circle cx="${pts[0][0].toFixed(1)}" cy="${pts[0][1].toFixed(1)}" r="${dotR}" fill="${strokeCol}" stroke="var(--day-canvas, #0b101b)" stroke-width="1.4" style="pointer-events:none"/>
     </g>`;
 
     const touchesPrimaryAttempt = Boolean(
@@ -1573,9 +1573,9 @@ function renderUnifiedSvgEdges() {
         routeMaxX = Math.max(routeMaxX, spot.x + bw / 2 + 14);
         routeMinY = Math.min(routeMinY, spot.y - bh / 2 - 12);
         routeMaxY = Math.max(routeMaxY, spot.y + bh / 2 + 12);
-        const textCol = it.isPivot ? '#fecaca' : '#dbeafe';
+        const textCol = it.isPivot ? 'var(--day-red, #fecaca)' : 'var(--day-blue, #dbeafe)';
         pillsHtml += `<g opacity="${opacity}" style="pointer-events:none">
-          <rect x="${(spot.x - bw / 2).toFixed(1)}" y="${(spot.y - bh / 2).toFixed(1)}" width="${bw}" height="${bh}" rx="10" fill="#0d1424" stroke="${strokeCol}" stroke-opacity="0.78" stroke-width="1.15"/>
+          <rect x="${(spot.x - bw / 2).toFixed(1)}" y="${(spot.y - bh / 2).toFixed(1)}" width="${bw}" height="${bh}" rx="10" fill="var(--day-paper, #0d1424)" stroke="${strokeCol}" stroke-opacity="0.78" stroke-width="1.15"/>
           <text class="edge-label" x="${spot.x.toFixed(1)}" y="${spot.y.toFixed(1)}" text-anchor="middle" fill="${textCol}">${esc(showPillText)}</text>
         </g>`;
       }

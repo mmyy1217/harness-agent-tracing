@@ -94,11 +94,11 @@ function renderDag() {
     const metrics = Object.entries(att.metrics || {}).slice(0, 3)
       .map(([k, v]) => `<span class="metric-chip">${esc(k)}: ${esc(fmtVal(v))}</span>`).join('');
     const emptyMetricTxt = vs.perf_state === 'failed'
-      ? '<span style="font-size:11px;color:#fca5a5">测速失败</span>'
+      ? '<span style="font-size:11px;color:var(--day-red, #fca5a5)">测速失败</span>'
       : (vs.perf_state === 'skipped_after_failure'
-        ? '<span style="font-size:11px;color:#fca5a5">前置失败 · 跳过测速</span>'
+        ? '<span style="font-size:11px;color:var(--day-red, #fca5a5)">前置失败 · 跳过测速</span>'
         : (vs.perf_state === 'blocked'
-          ? '<span style="font-size:11px;color:#fdba74">复测阻塞 / 超时</span>'
+          ? '<span style="font-size:11px;color:var(--day-orange, #fdba74)">复测阻塞 / 超时</span>'
           : '<span style="font-size:11px;color:var(--muted)">暂无指标</span>'));
     const hasTimeline = (att.timeline || []).length > 0;
     const phaseEntries = hasTimeline
@@ -110,35 +110,35 @@ function renderDag() {
     ).join('');
     const actorTag = multiActor ? `<span class="pill" style="font-size:10px;padding:0 5px">${esc(att.actor)}</span>` : '';
     const gTags = multiCmpGroups && candGroupTags.has(att.id)
-      ? candGroupTags.get(att.id).map(gid => `<span class="pill" style="font-size:10px;padding:0 5px;color:#5eead4;border-color:rgba(20,184,166,.4)">${esc(gid)}</span>`).join(' ')
+      ? candGroupTags.get(att.id).map(gid => `<span class="pill" style="font-size:10px;padding:0 5px;color:var(--day-teal, #5eead4);border-color:rgba(20,184,166,.4)">${esc(gid)}</span>`).join(' ')
       : '';
     const accInfo = att.accuracy_summary || {};
     const accTip = [accInfo.title, accInfo.detail, accInfo.target].filter(Boolean).join(' | ');
     const promReason = (DAG.promoted_info && DAG.promoted_info.reason) ? DAG.promoted_info.reason : '';
     const promTag = isPromoted
-      ? `<span class="pill" title="${esc(promReason || 'tree.best (promote-candidate)')}" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>`
+      ? `<span class="pill" title="${esc(promReason || 'tree.best (promote-candidate)')}" style="background:rgba(139,92,246,.22);color:var(--day-purple, #c4b5fd);border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>`
       : '';
     const selTag = isSelectedDelivery
-      ? '<span class="pill" style="background:rgba(59,130,246,.22);color:#93c5fd;border-color:rgba(59,130,246,.5);font-size:10px;padding:0 5px">交付版本</span>'
+      ? '<span class="pill" style="background:rgba(59,130,246,.22);color:var(--day-blue, #93c5fd);border-color:rgba(59,130,246,.5);font-size:10px;padding:0 5px">交付版本</span>'
       : '';
     const diagTag = isDiagOnly
-      ? `<span class="pill" title="${esc(att.evidence_quality_inferred ? '仅记录了非主指标（缺少主指标），属于诊断口径，不参与主指标最优排名' : '标记为诊断/证据不足口径，不可直接等同独占验收结果')}" style="background:rgba(245,158,11,.16);color:#fde68a;border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">仅诊断/证据不足</span>`
+      ? `<span class="pill" title="${esc(att.evidence_quality_inferred ? '仅记录了非主指标（缺少主指标），属于诊断口径，不参与主指标最优排名' : '标记为诊断/证据不足口径，不可直接等同独占验收结果')}" style="background:rgba(245,158,11,.16);color:var(--day-amber, #fde68a);border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">仅诊断/证据不足</span>`
       : '';
     const blkTag = hasBlocked
-      ? `<span class="pill" title="${esc(att.blocked_reason || '等待设备/复测受阻或超时')}" style="background:rgba(249,115,22,.2);color:#fdba74;border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">⏱ ${blkDur > 0 ? '阻塞 ' + fmtDur(blkDur) : '阻塞/超时'}</span>`
+      ? `<span class="pill" title="${esc(att.blocked_reason || '等待设备/复测受阻或超时')}" style="background:rgba(249,115,22,.2);color:var(--day-orange, #fdba74);border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">⏱ ${blkDur > 0 ? '阻塞 ' + fmtDur(blkDur) : '阻塞/超时'}</span>`
       : '';
     const accTag = isVerifiedBest
-      ? `<span class="pill" title="${esc(accTip)}" style="background:rgba(16,185,129,.18);color:#34d399;border-color:rgba(16,185,129,.4);font-size:10px;padding:0 5px">✓ 已验证</span>`
+      ? `<span class="pill" title="${esc(accTip)}" style="background:rgba(16,185,129,.18);color:var(--day-green, #34d399);border-color:rgba(16,185,129,.4);font-size:10px;padding:0 5px">✓ 已验证</span>`
       : (isWeakAcc
-        ? '<span class="pill" title="精度检查已标记为诊断/证据不足，不参与已验证最优排名" style="background:rgba(245,158,11,.16);color:#fde68a;border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">精度证据不足</span>'
+        ? '<span class="pill" title="精度检查已标记为诊断/证据不足，不参与已验证最优排名" style="background:rgba(245,158,11,.16);color:var(--day-amber, #fde68a);border-color:rgba(245,158,11,.42);font-size:10px;padding:0 5px">精度证据不足</span>'
         : (isBlockedAcc
-          ? '<span class="pill" title="精度检查受阻或超时，尚未完成校验" style="background:rgba(249,115,22,.2);color:#fdba74;border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">精度阻塞/超时</span>'
+          ? '<span class="pill" title="精度检查受阻或超时，尚未完成校验" style="background:rgba(249,115,22,.2);color:var(--day-orange, #fdba74);border-color:rgba(249,115,22,.45);font-size:10px;padding:0 5px">精度阻塞/超时</span>'
           : (isSkippedAcc
-            ? '<span class="pill" title="精度校验已跳过，该性能结果尚未通过正确性验证" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度已跳过</span>'
+            ? '<span class="pill" title="精度校验已跳过，该性能结果尚未通过正确性验证" style="background:rgba(245,158,11,.15);color:var(--day-amber, #fbbf24);border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度已跳过</span>'
             : (isInconclusiveAcc
-              ? '<span class="pill" title="已记录精度检查事件但结果未定" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度未定</span>'
+              ? '<span class="pill" title="已记录精度检查事件但结果未定" style="background:rgba(245,158,11,.15);color:var(--day-amber, #fbbf24);border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度未定</span>'
               : (isUnverifiedPerf
-                ? '<span class="pill" title="已有性能记录但未关联独立 eval_accuracy 事件（测了未录入或尚未校验）" style="background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度未录入</span>'
+                ? '<span class="pill" title="已有性能记录但未关联独立 eval_accuracy 事件（测了未录入或尚未校验）" style="background:rgba(245,158,11,.15);color:var(--day-amber, #fbbf24);border-color:rgba(245,158,11,.35);font-size:10px;padding:0 5px">精度未录入</span>'
                 : '')))));
     const compTxt = stats.compile_telemetry_status === 'uncollected'
       ? '编译 未采集'
@@ -206,24 +206,24 @@ function renderDag() {
       <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#3b82f6"/></marker>
       <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#ef4444"/></marker>
       <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#10b981"/></marker>
-      <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#94a3b8"/></marker>
-      <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/></marker>
+      <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="var(--day-secondary, #94a3b8)"/></marker>
+      <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="var(--day-purple, #a78bfa)"/></marker>
     </defs>`;
 
   function brightColor(c) {
     if (c === '#dc2626' || c === '#ef4444') return '#ef4444';
     if (c === '#059669' || c === '#10b981') return '#10b981';
-    if (c === '#64748b' || c === '#94a3b8') return '#94a3b8';
-    if (c === '#7c3aed' || c === '#a78bfa') return '#a78bfa';
-    if (c === '#60a5fa') return '#60a5fa';
+    if (c === '#64748b' || c === '#94a3b8') return 'var(--day-secondary, #94a3b8)';
+    if (c === '#7c3aed' || c === '#a78bfa') return 'var(--day-purple, #a78bfa)';
+    if (c === '#60a5fa') return 'var(--day-blue, #60a5fa)';
     return '#3b82f6';
   }
 
   function markerFor(color) {
     if (color === '#ef4444' || color === '#dc2626') return 'url(#arr-red)';
     if (color === '#10b981' || color === '#059669') return 'url(#arr-green)';
-    if (color === '#94a3b8' || color === '#64748b') return 'url(#arr-slate)';
-    if (color === '#a78bfa' || color === '#7c3aed') return 'url(#arr-purple)';
+    if (color === 'var(--day-secondary, #94a3b8)' || color === '#64748b') return 'url(#arr-slate)';
+    if (color === 'var(--day-purple, #a78bfa)' || color === '#7c3aed') return 'url(#arr-purple)';
     return 'url(#arr-blue)';
   }
 

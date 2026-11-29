@@ -1066,3 +1066,18 @@ if (LIVE_API) {
     } catch (_) {}
   }, 2000);
 }
+
+
+function updateThemeButton() {
+  const button = document.getElementById('theme-toggle');
+  const label = document.documentElement.dataset.theme === 'dark' ? '切换白日主题' : '切换深色主题';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+function toggleViewerTheme() {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('agent-tracing.theme', root.dataset.theme); } catch (_) {}
+  updateThemeButton();
+}
+updateThemeButton();

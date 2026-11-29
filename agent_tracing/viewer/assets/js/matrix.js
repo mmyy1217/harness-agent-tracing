@@ -78,18 +78,18 @@ function renderMatrix() {
           const threshFail = cell.threshold_passed === false;
           const samplesFail = cell.samples_sufficient === false;
           const okPerf = cell.perf_passed !== false;
-          const statColor = (threshHit || samplesFail) ? (okPerf ? '#6ee7b7' : '#fca5a5') : 'var(--text-bright)';
+          const statColor = (threshHit || samplesFail) ? (okPerf ? 'var(--day-green, #6ee7b7)' : 'var(--day-red, #fca5a5)') : 'var(--text-bright)';
           let threshTag = '';
           if (threshHit) {
             if (threshFail) {
-              threshTag = `<span style="font-size:10px;margin-left:3px;color:#f87171" title="超过上限 ${esc(fmtVal(cell.max_latency_ms))} ms">✗</span>`;
+              threshTag = `<span style="font-size:10px;margin-left:3px;color:var(--day-red, #f87171)" title="超过上限 ${esc(fmtVal(cell.max_latency_ms))} ms">✗</span>`;
             } else if (samplesFail) {
-              threshTag = `<span style="font-size:10px;margin-left:3px;color:#fbbf24" title="样本不足">✗</span>`;
+              threshTag = `<span style="font-size:10px;margin-left:3px;color:var(--day-amber, #fbbf24)" title="样本不足">✗</span>`;
             } else {
-              threshTag = `<span style="font-size:10px;margin-left:3px;color:#34d399">✓</span>`;
+              threshTag = `<span style="font-size:10px;margin-left:3px;color:var(--day-green, #34d399)">✓</span>`;
             }
           } else if (samplesFail) {
-            threshTag = `<span style="font-size:10px;margin-left:3px;color:#fbbf24" title="样本不足">✗</span>`;
+            threshTag = `<span style="font-size:10px;margin-left:3px;color:var(--day-amber, #fbbf24)" title="样本不足">✗</span>`;
           }
           let deltaHtml = '';
           if (cell.delta_vs_parent_pct != null && c.parent_candidate) {
@@ -111,12 +111,12 @@ function renderMatrix() {
       }).join('');
 
       const promBadge = isProm
-        ? '<span class="pill" title="tree.best (promote-candidate)" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>'
+        ? '<span class="pill" title="tree.best (promote-candidate)" style="background:rgba(139,92,246,.22);color:var(--day-purple, #c4b5fd);border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>'
         : '';
       const fastBadge = isVerifiedFastest && !isProm
-        ? '<span class="pill" style="font-size:10px;padding:0 5px;color:#34d399;border-color:rgba(16,185,129,.4)">达标最优</span>'
+        ? '<span class="pill" style="font-size:10px;padding:0 5px;color:var(--day-green, #34d399);border-color:rgba(16,185,129,.4)">达标最优</span>'
         : (isRawOnlyFastest
-          ? '<span class="pill" style="font-size:10px;padding:0 5px;color:#fbbf24;border-color:rgba(245,158,11,.45)">原始指标最优</span>'
+          ? '<span class="pill" style="font-size:10px;padding:0 5px;color:var(--day-amber, #fbbf24);border-color:rgba(245,158,11,.45)">原始指标最优</span>'
           : '');
       const metaBits = [
         c.search_node_id ? esc(c.search_node_id) : null,
@@ -132,7 +132,7 @@ function renderMatrix() {
             ${promBadge}${fastBadge}
           </div>
           <div style="font-size:10.5px;color:var(--muted);margin-top:3px">${metaBits}</div>
-          ${isProm && c.promotion_reason ? `<div style="font-size:11px;color:#c4b5fd;margin-top:3px">${esc(c.promotion_reason)}</div>` : ''}
+          ${isProm && c.promotion_reason ? `<div style="font-size:11px;color:var(--day-purple, #c4b5fd);margin-top:3px">${esc(c.promotion_reason)}</div>` : ''}
         </td>
         <td>
           <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">
@@ -156,7 +156,7 @@ function renderMatrix() {
         <div class="mx-attested">
           <span><b>comparison_identity:</b> <code>${esc(g.comparison_identity || '-')}</code></span>
           ${inpParts || '<span>未登记独立环境/协议输入快照</span>'}
-          <span style="color:#94a3b8">注：comparison_identity 不含物理设备编号；设备回执见各候选列。</span>
+          <span style="color:var(--day-secondary, #94a3b8)">注：comparison_identity 不含物理设备编号；设备回执见各候选列。</span>
         </div>
       </details>
       <div class="mx-scroll">

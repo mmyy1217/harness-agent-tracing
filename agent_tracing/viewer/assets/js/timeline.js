@@ -118,7 +118,7 @@ function renderTimelinePlayheadStatusHtml() {
   const rel = fmtTimecode((t - axis.minMs) / 1000);
   const abs = fmtClock(t);
   const zoomStr = state.tlZoom >= 10 ? `${Math.round(state.tlZoom)}x` : `${state.tlZoom.toFixed(1).replace(/\.0$/, '')}x`;
-  return `<span class="pill" style="border-color:rgba(244,63,94,0.55);color:#fda4af;background:rgba(244,63,94,0.12)" title="当前缩放围绕截面线锁定（←/→ 微调，Esc 清除）">截面 ${esc(rel)} (${esc(abs)}) · ${esc(zoomStr)} <button type="button" data-tl-clear-playhead="1" style="margin-left:4px;padding:0 4px;border:none;background:transparent;color:#fda4af;font-size:11px;cursor:pointer">✕</button></span>`;
+  return `<span class="pill" style="border-color:rgba(244,63,94,0.55);color:var(--day-rose, #fda4af);background:rgba(244,63,94,0.12)" title="当前缩放围绕截面线锁定（←/→ 微调，Esc 清除）">截面 ${esc(rel)} (${esc(abs)}) · ${esc(zoomStr)} <button type="button" data-tl-clear-playhead="1" style="margin-left:4px;padding:0 4px;border:none;background:transparent;color:var(--day-rose, #fda4af);font-size:11px;cursor:pointer">✕</button></span>`;
 }
 
 function updateTimelinePlayheadDom() {
@@ -557,14 +557,14 @@ function renderHarnessTimingSectionHtml(tl) {
   const stageRows = [...stageTotals.entries()].sort((a, b) => b[1].sec - a[1].sec);
   const nodeRows = [...nodeTotals.entries()].sort((a, b) => b[1].sec - a[1].sec);
   const stagePalette = {
-    analysis: '#a78bfa',
+    analysis: 'var(--day-purple, #a78bfa)',
     develop: '#3b82f6',
     validate: '#10b981',
     eval: '#10b981',
     profile: '#f59e0b',
     other: '#64748b',
   };
-  const stageColor = s => stagePalette[String(s || '').toLowerCase()] || '#60a5fa';
+  const stageColor = s => stagePalette[String(s || '').toLowerCase()] || 'var(--day-blue, #60a5fa)';
 
   const concTxt = (wallSpanSec && wallSpanSec > 0 && totalRunSec > wallSpanSec * 1.05)
     ? `并发度 ${(totalRunSec / wallSpanSec).toFixed(1)}x`
@@ -636,7 +636,7 @@ function renderHarnessTimingSectionHtml(tl) {
     const stTxt = r.disposition ? `closed:${r.disposition}` : (r.lifecycle_status || 'accepted');
     const candRoles = formatRunCandRolesHtml(r);
     return `<tr data-run-id="${esc(r.run_id)}" style="cursor:pointer">
-      <td><b style="color:#93c5fd">${esc(r.run_id)}</b></td>
+      <td><b style="color:var(--day-blue, #93c5fd)">${esc(r.run_id)}</b></td>
       <td>${r.search_node_id ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(r.search_node_id)}" style="padding:1px 6px;font-size:10.5px">${esc(r.search_node_id)}</button>` : '<span style="color:var(--muted)">-</span>'}</td>
       <td><code>${esc(r.stage || '-')}${r.operation ? ' / ' + esc(r.operation) : ''}</code></td>
       <td>${candRoles || '<span style="color:var(--muted)">-</span>'}</td>
@@ -823,7 +823,7 @@ function renderHarnessTimeline(el, tl, opts) {
       if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
       const label = activity.label + (activity.ended_at ? '' : '（只记录到开始）');
       const entry = {layer: 'activity', runId: run.run_id, phase: 'activity', label, startMs, endMs,
-        isPoint: startMs === endMs, color: '#c4b5fd', duration_s: (endMs - startMs)/1000, sweepLabel: label};
+        isPoint: startMs === endMs, color: 'var(--day-purple, #c4b5fd)', duration_s: (endMs - startMs)/1000, sweepLabel: label};
       bars.push(entry);
       allSpans.push(entry);
     }
@@ -832,7 +832,7 @@ function renderHarnessTimeline(el, tl, opts) {
       const startMs = Date.parse(span.started_at), endMs = Date.parse(span.ended_at);
       const label = [workerPhaseLabels[span.phase] || span.phase, span.case_id].filter(Boolean).join(' · ');
       const entry = {layer: 'worker', runId: run.run_id, phase: span.phase, label, span,
-        color: ({compile: '#fbbf24', accuracy: '#2dd4bf', benchmark: '#60a5fa', diagnostics: '#c4b5fd'})[span.phase] || '#94a3b8', startMs, endMs,
+        color: ({compile: 'var(--day-amber, #fbbf24)', accuracy: 'var(--day-teal, #2dd4bf)', benchmark: 'var(--day-blue, #60a5fa)', diagnostics: 'var(--day-purple, #c4b5fd)'})[span.phase] || 'var(--day-secondary, #94a3b8)', startMs, endMs,
         duration_s: span.duration_s, isPoint: startMs === endMs, sweepLabel: label};
       bars.push(entry);
       allSpans.push(entry);
