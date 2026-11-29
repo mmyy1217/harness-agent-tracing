@@ -3564,3 +3564,46 @@ def test_delivery_record_independent_of_tree_promotion(tmp_path):
     assert delivery["candidate_id"] == "C2"
     assert (store.artifacts_dir / delivery["snapshot"]).read_bytes() == report.read_bytes()
     assert json.loads(_run_cli(args)[1])["added_events"] == 0
+
+
+def test_live_preview_survives_first_sync_on_the_same_url(tmp_path):
+    import sys
+    import time
+    from urllib.request import urlopen
+
+    project = _build_harness_project(tmp_path)
+    base = project / "tracing"
+    trace = "harness-topk"
+    manifest = json.loads((project / "project.json").read_text())
+    manifest["tracing"] = dict(enabled=True, trace_id=trace, store_dir=str(base.relative_to(tmp_path)))
+    (project / "project.json").write_text(json.dumps(manifest))
+    tree = project / "search/tree.json"
+    tree_bytes = tree.read_bytes()
+    tree.unlink()
+    args = ["--dir", str(base), "--trace", trace]
+    proc = subprocess.Popen([sys.executable, "-m", "agent_tracing", *args, "serve", "--port", "0"],
+                            cwd=Path(__file__).resolve().parents[1])
+    try:
+        descriptor = base / "traces" / trace / "live-preview.json"
+        deadline = time.monotonic() + 8
+        while not descriptor.exists():
+            assert proc.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        record = json.loads(descriptor.read_text())
+        url = f"http://127.0.0.1:{record['port']}"
+        def get(path):
+            with urlopen(url + path, timeout=3) as response:
+                return response.status, response.read()
+        assert json.loads(get("/api/preview")[1]) == dict(project_dir=str(project), project_id="topk",
+                                                         store_dir=str(base), trace_id=trace)
+        assert "等待 Harness 首次同步" in get("/")[1].decode()
+        assert get("/api/dag")[0] == 202
+        assert not (descriptor.parent / "meta.json").exists()
+        tree.write_bytes(tree_bytes)
+        assert _run_cli([*args, "sync-harness", "--project-dir", str(project)])[0] == 0
+        status, data = get("/api/dag")
+        assert status == 200 and json.loads(data)["meta"]["trace_id"] == trace
+        assert "/api/dag" in get("/")[1].decode()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
