@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from agent_tracing.graph import build_dag
+from agent_tracing.harness.contracts import decode_execution_receipts
 from agent_tracing.harness.timeline import extract_harness_timeline
 from agent_tracing.harness_sync import sync_harness_project
 from agent_tracing.store import TraceStore
@@ -24,6 +25,26 @@ def _write_ref(root: Path, rel: str, content: str) -> dict:
 
 def _write_json_ref(root: Path, rel: str, obj: dict) -> dict:
     return _write_ref(root, rel, json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def test_replayed_jit_logs_are_counted_once_across_worker_and_guard(tmp_path):
+    def pair(minute):
+        return "".join(f"2026-11-27 13:{minute}:{second} [TileLang:tilelang.jit.kernel:INFO] "
+                       f"TileLang {action} to compile kernel `k`\n"
+                       for second, action in [("00", "begins"), ("02", "completes")])
+
+    identity = dict(project_id="p", run_id="r", request_id="j")
+    worker = _write_ref(tmp_path, "runs/r/stdout.log", pair("28"))
+    proc = _write_json_ref(tmp_path, "runs/r/process.json", dict(identity,
+        schema="operator-harness/process-receipt@1", logs={"stdout.log": worker["sha256"]}))
+    raw = _write_ref(tmp_path, "runs/r/r-guard.log", pair("28") + pair("29"))
+    device = dict(identity, schema="operator-harness/device-receipt@1", candidate_id="C1",
+                  conflicts=[], exit_codes={"guard": 0}, status="released", raw_files=[raw])
+    rec = dict(identity, schema="operator-harness/execution-receipt@1", candidate_id="C1",
+               valid=True, process=proc, device_receipt=device)
+    decoded, = decode_execution_receipts(tmp_path, tmp_path, [rec])
+    assert [(row.get("scope", "worker"), row["duration_s"]) for row in decoded["phase_spans"]] == [
+        ("worker", 2.0), ("guard", 2.0)]
 
 
 def test_pure_timeline_golden_producer_shaped_scenarios():
@@ -471,6 +492,12 @@ def test_sync_harness_timeline_idempotency_observation_drift_and_viewer_upgrade(
             "cases": [{"id": "c1", "outputs": ["out"], "min_samples": 1}],
         },
     )
+    phase = dict(project_id=pid, run_id="dev-1", request_id="job-1", case_id="c1",
+                 phase="accuracy", status="completed", duration_s=2.0,
+                 started_at="2026-11-27T12:01:00+00:00", ended_at="2026-11-27T12:01:02+00:00")
+    stdout = _write_ref(tmp_path, f"{prel}/runs/dev-1/stdout.log", "".join(
+        "HARNESS_PHASE_V1 " + json.dumps(row) + "\n" for row in [
+            phase, dict(phase, request_id="another"), dict(phase, phase="compile", started_at=None)]))
     proc_ref = _write_json_ref(
         tmp_path,
         f"{prel}/runs/dev-1/proc.json",
@@ -478,6 +505,8 @@ def test_sync_harness_timeline_idempotency_observation_drift_and_viewer_upgrade(
             "schema": "operator-harness/process-receipt@1",
             "project_id": pid,
             "run_id": "dev-1",
+            "request_id": "job-1",
+            "logs": {"stdout.log": stdout["sha256"]},
             "elapsed_seconds": 4.25,
             "started_at": "2026-11-27T12:01:00+00:00",
             "ended_at": "2026-11-27T12:01:04.250000+00:00",
@@ -527,6 +556,7 @@ def test_sync_harness_timeline_idempotency_observation_drift_and_viewer_upgrade(
             "request_id": "job-1",
             "status": "exited",
             "device_guard_started": True,
+            "process_receipt": proc_ref,
             "device_worker_started": True,
         },
     )
@@ -559,6 +589,8 @@ def test_sync_harness_timeline_idempotency_observation_drift_and_viewer_upgrade(
             {"at": "2026-11-27T12:00:31+00:00", "operation": {"event_id": "e3", "op": "control-job", "id": "job-1", "reservation_id": "res-1", "status": "intent"}},
             {"at": "2026-11-27T12:01:05+00:00", "operation": {"event_id": "e4", "op": "control-job", "id": "job-1", "status": "exited"}},
             {"at": "2026-11-27T12:01:06+00:00", "operation": {"event_id": "e5", "op": "control-settle", "id": "res-1", "used": 1}},
+            {"at": "2026-11-27T12:01:07+00:00", "operation": {"op": "run-activity", "event_id": "a1", "run_id": "dev-1", "id": "review", "state": "start", "label": "检查测量结果"}},
+            {"at": "2026-11-27T12:01:09+00:00", "operation": {"op": "run-activity", "event_id": "a2", "run_id": "dev-1", "id": "review", "state": "end"}},
             {"at": "2026-11-27T12:01:10+00:00", "operation": {"event_id": "e6", "op": "candidate", "id": "C0"}},
             {"at": "2026-11-27T12:02:00+00:00", "operation": {"event_id": "e7", "op": "accept", "id": "dev-1"}},
         ],
@@ -579,6 +611,10 @@ def test_sync_harness_timeline_idempotency_observation_drift_and_viewer_upgrade(
     assert r_tl1["receipt_spans"][0]["clock_domain"] == "coordinator_aligned"
     assert r_tl1["receipt_spans"][0]["matched_job_id"] == "job-1"
     assert r_tl1["jobs"][0]["outcome_tag"] == "used_device"
+
+    assert r_tl1["coordinator_activities"] == [dict(id="review", label="检查测量结果",
+        started_at="2026-11-27T12:01:07+00:00", ended_at="2026-11-27T12:01:09+00:00")]
+    assert [(s["phase"], s["aligned"]) for s in r_tl1["phase_spans"]] == [("accuracy", True), ("compile", False)]
 
     # Repeat sync MUST be strict no-op AND preserve `receipt_spans` across unchanged-revision continue!
     s2 = sync_harness_project(pdir, store=store)
@@ -601,6 +637,15 @@ def test_sync_harness_timeline_idempotency_observation_drift_and_viewer_upgrade(
     obs_path.write_bytes(orig_obs)
     s4 = sync_harness_project(pdir, store=store)
     assert s4["warning_count"] == 0
+
+    log_path = tmp_path / stdout["path"]
+    original_log = log_path.read_bytes()
+    log_path.write_bytes(original_log + b"modified")
+    assert sync_harness_project(pdir, store=store)["warning_count"] >= 1
+    changed = build_dag(TraceStore(base_dir=store.base_dir, trace_id=s1["trace_id"], workspace_root=tmp_path))
+    assert changed["operator_harness"]["execution_timeline"]["runs"][0]["phase_spans"] == []
+    log_path.write_bytes(original_log)
+    assert sync_harness_project(pdir, store=store)["warning_count"] == 0
 
     # Viewer-only asset signature upgrade MUST trigger re-render even with zero upstream changes
     import agent_tracing.harness_sync as hs_mod

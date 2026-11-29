@@ -16,6 +16,7 @@ Key invariants:
   `(project_id, run_id, request_id)`.
 """
 
+from bisect import bisect_right
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -148,6 +149,9 @@ def extract_harness_timeline(
     run_request_id: Dict[str, str] = {}
     run_batch_id: Dict[str, str] = {}
 
+    coordinator_events = []
+    clock_labels = {}
+    activities_by_run = {}
     res_events: Dict[str, Dict[str, Any]] = {}
     job_events: Dict[str, Dict[str, Any]] = {}
 
@@ -172,6 +176,10 @@ def extract_harness_timeline(
         op_name = op.get("op")
         if not isinstance(op_name, str):
             continue
+
+        if at_ep is not None:
+            coordinator_events.append((at_ep, op_name))
+            clock_labels[at_ep] = at_str
 
         if op_name == "run":
             rid = op.get("id")
@@ -202,6 +210,17 @@ def extract_harness_timeline(
             rid = op.get("id") or op.get("run_id")
             if isinstance(rid, str) and rid and at_ep is not None and at_str is not None:
                 run_term_ts[rid] = (ev_idx, at_str)
+        elif op_name == "run-activity" and at_ep is not None:
+            rid, key = op.get("run_id"), op.get("id")
+            if not isinstance(rid, str) or not isinstance(key, str):
+                continue
+            activities = activities_by_run.setdefault(rid, {})
+            if op.get("state") == "start" and isinstance(op.get("label"), str):
+                activities.setdefault(key, dict(id=key, label=op["label"], started_at=at_str, ended_at=None))
+            elif op.get("state") == "end" and key in activities:
+                activity = activities[key]
+                if at_ep >= parse_aware_iso_instant(activity["started_at"]):
+                    activity["ended_at"] = at_str
         elif op_name == "control-reserve":
             res_id = op.get("id")
             if isinstance(res_id, str) and res_id:
@@ -485,6 +504,8 @@ def extract_harness_timeline(
                 "started_at": r_start,
                 "ended_at": r_end,
                 "matched_job_id": matched_job_id,
+                "phase_spans": dec.get("phase_spans") or [],
+                "phase_error": dec.get("phase_error"),
                 "device_status": att_info.get("device_status"),
                 "device_exits_ok": att_info.get("device_exits_ok"),
                 "device_conflicts": (
@@ -536,6 +557,30 @@ def extract_harness_timeline(
             elif c_domain == "host_local":
                 receipt_host_local_count += 1
 
+        # A terminal observation and an accepted validation may attest the same worker log.
+        phases_by_request = {}
+        for receipt in receipt_spans_out:
+            if receipt.get("identity_ok") and receipt.get("request_id"):
+                phases_by_request[receipt["request_id"]] = (
+                    receipt["phase_spans"], receipt["started_at"], receipt["ended_at"], receipt.get("phase_error"))
+        for job in jobs_by_run.get(rid, []):
+            request = job["job_id"]
+            obs = job.get("observation") or {}
+            existing = phases_by_request.get(request, ([], None, None, None))
+            phases_by_request[request] = (existing[0] or obs.get("phase_spans") or [], job["intent_at"],
+                                          job["terminal_at"], obs.get("phase_error") or existing[3])
+        phases = []
+        for request, (records, start, end, error) in phases_by_request.items():
+            if error:
+                warnings.append(dict(kind="phase_log_invalid", severity="warning", run_id=rid,
+                                     target=request, message=error, checked_at=checked_at))
+            lo, hi = parse_aware_iso_instant(start), parse_aware_iso_instant(end)
+            for row in records:
+                beg, fin = parse_aware_iso_instant(row["started_at"]), parse_aware_iso_instant(row["ended_at"])
+                aligned = (None not in (s_ep, e_ep, lo, hi, beg, fin)
+                           and s_ep <= beg <= fin <= e_ep and lo <= beg <= fin <= hi)
+                phases.append(dict(row, request_id=request, aligned=aligned))
+
         stage_str = str(rec.get("stage") or "develop")
         op_str = str(rec.get("operation") or "")
         runs_out.append(
@@ -564,6 +609,8 @@ def extract_harness_timeline(
                 "reservations": list(reservations_by_run.get(rid) or []),
                 "jobs": list(jobs_by_run.get(rid) or []),
                 "receipt_spans": receipt_spans_out,
+                "phase_spans": phases,
+                "coordinator_activities": list(activities_by_run.get(rid, {}).values()),
             }
         )
 
@@ -626,6 +673,18 @@ def extract_harness_timeline(
                 b["total_job_s"] = round(b["total_job_s"] + float(j["duration_s"]), 4)
 
     merged_active = _merge_intervals(timed_run_intervals)
+    gaps = []
+    coordinator_events.sort()
+    event_times = [t for t, _ in coordinator_events]
+    for (_, left), (right, _) in zip(merged_active, merged_active[1:]):
+        points = []
+        for index in range(bisect_right(event_times, left), len(event_times)):
+            t, name = coordinator_events[index]
+            if t >= right:
+                break
+            points.append(dict(at=clock_labels[t], operation=name))
+        gaps.append(dict(started_at=clock_labels[left], ended_at=clock_labels[right],
+                         duration_s=round(right - left, 4), events=points))
     active_wall_union_s = round(sum(e - s for s, e in merged_active), 4)
     wall_clock_span_s = (
         round(max(timed_run_ends) - min(timed_run_starts), 4)
@@ -647,6 +706,7 @@ def extract_harness_timeline(
             "closed_run_count": closed_run_count,
             "wall_clock_span_s": wall_clock_span_s,
             "active_wall_union_s": active_wall_union_s,
+            "task_window_gaps": gaps,
             "cumulative_run_s": round(cumulative_run_s, 4),
             "by_stage_s": dict(sorted(by_stage_s.items(), key=lambda kv: (-kv[1], kv[0]))),
             "reservation_summary": {

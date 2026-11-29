@@ -573,8 +573,23 @@ function renderRunDrawer(run) {
     ? run.produced_candidate_ids.map(cid => `<button type="button" class="oh-chip-btn" data-jump-attempt="${esc(cid)}">产出 ${esc(cid)}</button>`).join(' ')
     : '<span style="color:var(--muted)">无</span>';
 
-  let html = `<div class="section">
-    <div class="section-title"><span>Run 调度概览</span><span>${esc(timingStatusLabel(run.timing_status))}</span></div>
+  let html = '';
+  const intervals = taskIntervals(run);
+  if (intervals.length) {
+    html += `<div class="section"><div class="section-title">从派发到接收或关闭 · 本地时间</div>
+      ${intervals.map(w => `<div class="item-meta">${esc(fmtClock(w.s))}–${esc(fmtClock(w.e))} · ${phaseDuration((w.e-w.s)/1000)} · ${esc(w.label)}</div>`).join('')}</div>`;
+  }
+  const incomplete = (run.coordinator_activities || []).filter(a => !a.ended_at);
+  if (incomplete.length) html += `<div class="section"><div class="section-title">只有开始记录的活动</div>
+    ${incomplete.map(a => `<div class="item-meta">${esc(fmtClock(Date.parse(a.started_at)))} · ${esc(a.label)}</div>`).join('')}</div>`;
+  const spans = run.phase_spans || [];
+  html += `<div class="section"><div class="section-title">执行器阶段耗时</div>
+    <div>${esc(phaseTotals(run) || '暂无阶段耗时记录')}</div>
+    ${['compile','accuracy','benchmark'].filter(k => !spans.some(s => s.phase === k)).map(k => `<div class="item-meta">${workerPhaseLabels[k]} · 未采到独立边界</div>`).join('')}
+    ${spans.length ? `<div class="item-meta">主机墙钟耗时。懒编译可包含在精度或测速阶段中，阶段不能直接相加。</div>
+    <details><summary>逐次记录（${spans.length}）</summary>${spans.map(s => `<div class="item-meta">${esc(workerPhaseLabels[s.phase] || s.phase)} · ${esc(s.case_id || s.request_id)} · ${phaseDuration(s.duration_s)} · ${s.source === 'jit_log_seconds' ? esc((s.scope === 'guard' ? '设备守护日志 ' : '评测进程日志 ') + (s.log_window ? s.log_window.slice(1).map(t => t.slice(11)).join('–') : '') + '（源时钟，秒级）') : (s.started_at && s.ended_at ? esc(fmtClock(Date.parse(s.started_at)) + '–' + fmtClock(Date.parse(s.ended_at))) + (s.aligned ? '' : '（执行端，未对齐）') : '仅有耗时')} · ${s.status === 'interrupted' ? '中断' : '完成'}</div>`).join('')}</details>` : ''}</div>`;
+  html += `<div class="section">
+    <div class="section-title"><span>任务与候选</span><span>${esc(timingStatusLabel(run.timing_status))}</span></div>
     <div class="oh-kv-grid">
       <div class="oh-kv-row"><span class="oh-kv-key">所属策略:</span><span class="oh-kv-val">${stratBtn}</span></div>
       <div class="oh-kv-row"><span class="oh-kv-key">阶段/模式:</span><span class="oh-kv-val"><code>${esc(run.stage)}${run.operation ? ' / ' + esc(run.operation) : ''}</code>${run.queue_item_id ? ` · queue=${esc(run.queue_item_id)}` : ''}${run.batch_id ? ` · batch=${esc(run.batch_id)}` : ''}</span></div>
@@ -621,7 +636,7 @@ function renderRunDrawer(run) {
           : '');
       return `<div class="item-card" style="border-left-color:${om.color}">
         <div class="item-top">
-          <span style="font-weight:700;color:var(--text-bright)">${esc(j.job_id)}</span>
+          <span style="font-weight:700;color:var(--text-bright)">${esc(requestPurpose(run, j))} · ${esc(j.job_id)}</span>
           <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
             ${workerVerdict}
             <span class="pill" style="color:${om.color};border-color:${om.color}">${esc(om.label)}</span>
@@ -635,7 +650,7 @@ function renderRunDrawer(run) {
       </div>`;
     }).join('');
     html += `<div class="section">
-      <div class="section-title"><span>设备作业与守卫记录 (Control Jobs)</span><span>${jobs.length} 条</span></div>
+      <div class="section-title"><span>执行请求与设备使用记录</span><span>${jobs.length} 条</span></div>
       ${jobRows}
     </div>`;
   }
@@ -649,7 +664,7 @@ function renderRunDrawer(run) {
           <span class="status-badge ${statusClass(r.status)}">${esc(r.status || 'ok')}</span>
         </div>
       </div>
-      <div class="item-meta">Backend: <code>${esc(r.backend || '-')}</code> · 耗时: <b>${r.duration_s != null ? esc(fmtDur(r.duration_s)) : '-'}</b> · valid=${esc(r.valid)}${r.matched_job_id ? ` · 关联作业=${esc(r.matched_job_id)}` : ''}</div>
+      <div class="item-meta">Backend: <code>${esc(r.backend || '-')}</code> · 耗时: <b>${r.duration_s != null ? esc(fmtDur(r.duration_s)) : '-'}</b> · valid=${esc(r.valid)}${r.matched_job_id ? ` · 关联执行请求=${esc(r.matched_job_id)}` : ''}</div>
       ${r.started_at || r.ended_at ? `<div class="item-meta">${r.started_at ? esc(fmtShortIso(r.started_at)) : '-'} → ${r.ended_at ? esc(fmtShortIso(r.ended_at)) : '-'}</div>` : ''}
       ${r.device_status ? `<div class="item-meta">设备回执: <code>${esc(r.device_status)}</code> (exits_ok=${esc(r.device_exits_ok)})</div>` : ''}
     </div>`).join('');

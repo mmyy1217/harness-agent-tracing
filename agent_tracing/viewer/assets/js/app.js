@@ -26,24 +26,24 @@ function renderHeader() {
     const recS = sm.receipt_summary || {};
     const openPart = sm.open_run_count ? `，${sm.open_run_count} 进行中` : '';
     countsEl.textContent =
-      `已记录用时 ${fmtDur(sm.active_wall_union_s || 0)} (${sm.timed_run_count || 0}/${sm.run_count || 0} 个任务有计时${openPart})`;
+      `任务调度窗覆盖 ${fmtDur(sm.active_wall_union_s || 0)} (${sm.timed_run_count || 0}/${sm.run_count || 0} 个任务有计时${openPart})`;
     const tipLines = [
       `候选数: ${(DAG.attempts || []).length}`,
-      `已记录用时（并发去重活跃墙钟）: ${fmtDur(sm.active_wall_union_s || 0)}`,
+      `任务调度窗覆盖（调度窗并集）: ${fmtDur(sm.active_wall_union_s || 0)}`,
       `最早准入到最晚结束跨度: ${fmtDur(sm.wall_clock_span_s || 0)}`,
       `任务累计时长（含并行重叠）: ${fmtDur(sm.cumulative_run_s || 0)}`,
       `计时覆盖: ${sm.timed_run_count || 0}/${sm.run_count || 0} 个任务有计时${openPart}（未计时或漏采任务未计入）`,
     ];
-    if (rs.count > 0) tipLines.push(`已预留设备时段: ${rs.count} 次 (${fmtDur(rs.total_s || 0)}) · 设备作业 ${rs.job_count || 0} 次 (${fmtDur(rs.total_job_s || 0)})`);
+    if (rs.count > 0) tipLines.push(`已预留设备时段: ${rs.count} 次 (${fmtDur(rs.total_s || 0)}) · 执行请求 ${rs.job_count || 0} 次 (${fmtDur(rs.total_job_s || 0)})`);
     if (recS.count > 0 && Number(recS.total_s || 0) > 0) tipLines.push(`验证执行回执: ${recS.count} 条 (${fmtDur(recS.total_s || 0)})`);
     tipLines.push(covTxt);
     countsEl.title = tipLines.join('\n');
   } else {
     countsEl.textContent =
-      `${(DAG.attempts || []).length} 次尝试 · ${hasMeasuredTiming ? '已记录用时 ' + fmtDur(measuredTotalS) : covTxt}`;
+      `${(DAG.attempts || []).length} 次尝试 · ${hasMeasuredTiming ? '任务调度窗覆盖 ' + fmtDur(measuredTotalS) : covTxt}`;
     const unattrTipParts = [`${(DAG.edges || []).length} 条边`, covTxt];
     if ((gp.unattributed_timed_attempts_s || 0) > 0) unattrTipParts.push(`阶段间未归类间隔: ${fmtDur(gp.unattributed_timed_attempts_s)}`);
-    if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入已记录用时）`);
+    if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入任务调度窗覆盖）`);
     countsEl.title = unattrTipParts.join(' · ');
   }
 

@@ -234,7 +234,7 @@ def test_timeline_nle_playhead_trackpad_zoom_and_clean_styling():
     # 3) Compressed gap bands & heads both carry hover detail tooltips and double-click expand.
     assert "closest('.tl-bar, .tl-break-band, .tl-break-head')" in html_text
     assert "data-tl-break-mid=" in html_text
-    assert "已省略空闲时段" in html_text
+    assert "已折叠无区间记录时段" in html_text
 
 
 def test_viewer_assets_one_pass_substitution_atomic_write_and_js_syntax(tmp_path: Path):

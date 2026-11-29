@@ -864,3 +864,11 @@
   .tl-task-lane .source-res { top: 27px; height: 6px; background: #f59e0b; }
   .tl-task-lane .source-job { top: 37px; height: 15px; }
   .tl-task-lane .source-receipt { top: 56px; height: 8px; }
+
+  .tl-task-lane.has-worker-phases { min-height: 96px; }
+  .tl-task-lane .source-worker { top: 68px; height: 15px; }
+  .tl-task-lane .source-compile { top: 85px; height: 7px; }
+
+  .tl-task-lane.has-activities { min-height: 88px; }
+  .tl-task-lane.has-worker-phases.has-activities { min-height: 114px; }
+  .tl-task-lane .source-activity { bottom: 4px; top: auto; height: 13px; }

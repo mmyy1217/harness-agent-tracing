@@ -46,6 +46,55 @@ function runActivity(run) {
   return [activity, candidates || run.evaluated_candidate_id].filter(Boolean).join(' · ');
 }
 
+const workerPhaseLabels = {
+  guard_compile: '设备外层日志 JIT 编译', setup: '加载评测计划与模块', cleanup: '同步与释放资源', prepare: '准备输入与资源', compile: 'JIT 编译', accuracy: '精度校验', benchmark: '正式测速',
+  diagnostics: '诊断采集', transfer: '传输', guard: '守卡', analysis: '分析', edit: '修改代码', report: '整理结果',
+};
+
+function requestPurpose(run, job) {
+  if ((run.receipt_spans || []).some(r => r.matched_job_id === job.job_id)) {
+    return `执行评测${run.evaluated_candidate_id ? ' · ' + run.evaluated_candidate_id : ''}`;
+  }
+  return job.observation?.purpose || (job.pool === 'device' ? '设备执行请求（用途未记录）' : '进程执行请求（用途未记录）');
+}
+
+function phaseDuration(seconds) {
+  if (seconds > 0 && seconds < 0.01) return (seconds * 1000).toPrecision(2) + ' ms';
+  return seconds.toFixed(2) + ' s';
+}
+
+function phaseTotals(run) {
+  const totals = new Map();
+  for (const span of run.phase_spans || []) {
+    const key = span.scope === 'guard' && span.phase === 'compile' ? 'guard_compile' : span.phase;
+    const total = totals.get(key) || { seconds: 0, approximate: false };
+    total.seconds += span.duration_s;
+    total.approximate ||= span.source === 'jit_log_seconds';
+    totals.set(key, total);
+  }
+  return [...totals].map(([key, v]) => `${workerPhaseLabels[key] || key} ${v.approximate ? '约 ' + Math.round(v.seconds) + ' s' : phaseDuration(v.seconds)}`).join(' · ');
+}
+
+// Partition the task window by observed request and reservation boundaries (parallel windows count once).
+function taskIntervals(run) {
+  const start = Date.parse(run.admitted_at), end = Date.parse(run.ended_at);
+  if (!(end > start)) return [];
+  const windows = [];
+  function add(a, b, label) {
+    const s = Math.max(start, Date.parse(a)), e = Math.min(end, Date.parse(b));
+    if (e > s) windows.push({ s, e, label });
+  }
+  for (const activity of run.coordinator_activities || []) add(activity.started_at, activity.ended_at, activity.label);
+  for (const j of run.jobs || []) add(j.intent_at, j.terminal_at, requestPurpose(run, j) + ' · ' + j.job_id);
+  for (const r of run.reservations || []) add(r.reserved_at, r.settled_at, '资源已预留');
+  const edges = [...new Set([start, end, ...windows.flatMap(w => [w.s, w.e])])].sort((a,b) => a-b);
+  return edges.slice(1).map((e, i) => {
+    const s = edges[i], labels = [...new Set(windows.filter(w => w.s <= s && w.e >= e).map(w => w.label))];
+    if (labels.length === 1 && labels[0] === '资源已预留') labels.push('内部活动未计时');
+    return {s, e, label: labels.join(' · ') || '任务已派发，内部活动未计时'};
+  });
+}
+
 function renderSliceActivities(axis, time) {
   const active = axis.allSpans.filter(sp => sp.startMs <= time && (time < sp.endMs || (sp.open && time === sp.endMs)));
   if (!active.length) return '此刻没有可定位的活动记录';
@@ -53,7 +102,7 @@ function renderSliceActivities(axis, time) {
     const owner = sp.runId || sp.attemptId;
     let label = sp.label || phaseLabel(sp.phase);
     if (sp.layer === 'reservation') label = '预留资源 · ' + (sp.res.pool || sp.res.reservation_id);
-    if (sp.layer === 'job') label = '作业 · ' + sp.job.job_id;
+    if (sp.layer === 'job') label = sp.label + ' · ' + sp.job.job_id;
     if (sp.layer === 'receipt') label = '验证回执 · ' + sp.rec.request_id;
     const end = sp.open ? '上次同步仍在进行' : fmtClock(sp.endMs);
     return `<span><b>${esc(owner)}</b>　${esc(label)}　<time>${esc(fmtClock(sp.startMs))}–${esc(end)}</time></span>`;
@@ -359,7 +408,7 @@ function renderTimelineEngine(el, opts, config) {
   }
 
   function breakTipAttrs(sg) {
-    const kindTxt = sg.active ? '已折叠超长连续时段' : '已省略空闲时段';
+    const kindTxt = sg.active ? '已折叠超长连续时段' : '已折叠无区间记录时段';
     const head = `${kindTxt} · ${fmtDur(sg.dtSec)}`;
     const relRange = `+${fmtDur((sg.s - minMs) / 1000)} → +${fmtDur((sg.e - minMs) / 1000)} (${fmtClock(sg.s)} → ${fmtClock(sg.e)})`;
     const activeTxt = (sg.active && sg.activeLabels && sg.activeLabels.length)
@@ -524,7 +573,7 @@ function renderHarnessTimingSectionHtml(tl) {
   const kpiCards = `
     <div class="tl-kpi-row">
       <div class="kpi-card">
-        <div class="kpi-label">已记录 runs 耗时</div>
+        <div class="kpi-label">任务调度时长之和</div>
         <div class="kpi-value">${timedRuns.length ? esc(fmtDur(totalRunSec)) : '未计时'}</div>
         <div class="kpi-sub">已计时 ${timedRuns.length} / ${runs.length} runs${untimedRuns.length ? `（${untimedRuns.length} 未计入）` : ''}</div>
       </div>
@@ -534,12 +583,12 @@ function renderHarnessTimingSectionHtml(tl) {
         <div class="kpi-sub">${esc(concTxt)}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">device jobs / receipts</div>
+        <div class="kpi-label">执行请求与进程回执</div>
         <div class="kpi-value">${timedJobCount > 0 ? esc(fmtDur(totalJobSec)) : (timedRecCount > 0 ? esc(fmtDur(totalRecSec)) : '-')}</div>
-        <div class="kpi-sub">${totalJobCount} jobs · ${totalRecCount} receipts${timedRecCount > 0 && timedJobCount > 0 ? ` (receipt ${esc(fmtDur(totalRecSec))})` : ''}${conflictJobCount ? ` · ⚠ ${conflictJobCount} 冲突` : ''}</div>
+        <div class="kpi-sub">${totalJobCount} 个请求 · ${totalRecCount} 份回执${timedRecCount > 0 && timedJobCount > 0 ? `（回执合计 ${esc(fmtDur(totalRecSec))}）` : ''}${conflictJobCount ? ` · ⚠ ${conflictJobCount} 冲突` : ''}</div>
       </div>
       <div class="kpi-card"${topRun ? ` data-run-id="${esc(topRun.run_id)}" style="cursor:pointer"` : ''}>
-        <div class="kpi-label">最长单次 run</div>
+        <div class="kpi-label">最长任务调度窗</div>
         <div class="kpi-value">${topRun ? esc(fmtDur(topRun.duration_s)) : '-'}</div>
         <div class="kpi-sub">${topRun ? `${esc(topRun.run_id)} · ${esc(topRun.stage || '-')}${topRun.search_node_id ? ' · ' + esc(topRun.search_node_id) : ''}` : '无已计时 run'}</div>
       </div>
@@ -570,6 +619,12 @@ function renderHarnessTimingSectionHtml(tl) {
     </div>`;
   }).join('');
 
+  const gaps = [...(summary.task_window_gaps || [])].sort((a, b) => b.duration_s - a.duration_s);
+  const milestones = {'release-workspace': '释放工作区', 'control-extend': '调整控制预算', enqueue: '任务入队'};
+  const gapDetails = gaps.length ? `<details class="prof-card"><summary>已完成任务之间的空档 · ${gaps.length} 段</summary>
+    ${gaps.map(g => `<div class="item-meta">${esc(fmtClock(Date.parse(g.started_at)))}–${esc(fmtClock(Date.parse(g.ended_at)))}
+      · ${esc(phaseDuration(g.duration_s))} · ${g.events.length ? g.events.map(e => esc(fmtClock(Date.parse(e.at)) + ' ' + (milestones[e.operation] || e.operation))).join('，') : '无协调者事件'}</div>`).join('')}
+    </details>` : '';
   const maxRunSec = Math.max(0.001, Number((topRun && topRun.duration_s) || 0));
   const tableRows = rankedRuns.slice(0, 15).map(r => {
     const dur = Number(r.duration_s || 0);
@@ -603,6 +658,7 @@ function renderHarnessTimingSectionHtml(tl) {
       <span class="pill">已计时 ${timedRuns.length} / ${runs.length} runs</span>
     </div>
     ${kpiCards}
+    ${gapDetails}
     <div class="tl-timing-grid">
       <div class="prof-card">
         <div class="prof-card-title">按 stage 耗时分布</div>
@@ -627,8 +683,8 @@ function renderHarnessTimingSectionHtml(tl) {
               <th>stage / operation</th>
               <th>candidates</th>
               <th>run 耗时</th>
-              <th>jobs</th>
-              <th>receipt</th>
+              <th>执行请求</th>
+              <th>进程回执</th>
               <th>status</th>
             </tr>
           </thead>
@@ -720,6 +776,7 @@ function renderHarnessTimeline(el, tl, opts) {
           layer: 'job',
           runId: run.run_id,
           job,
+          label: requestPurpose(run, job),
           outcome: om,
           phase: 'wait_device',
           color: om.color,
@@ -760,7 +817,28 @@ function renderHarnessTimeline(el, tl, opts) {
       }
     }
 
-    const layerOrder = { run: 0, reservation: 1, job: 2, receipt: 3 };
+    for (const activity of run.coordinator_activities || []) {
+      const startMs = Date.parse(activity.started_at);
+      const endMs = activity.ended_at ? Date.parse(activity.ended_at) : startMs;
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+      const label = activity.label + (activity.ended_at ? '' : '（只记录到开始）');
+      const entry = {layer: 'activity', runId: run.run_id, phase: 'activity', label, startMs, endMs,
+        isPoint: startMs === endMs, color: '#c4b5fd', duration_s: (endMs - startMs)/1000, sweepLabel: label};
+      bars.push(entry);
+      allSpans.push(entry);
+    }
+    for (const span of run.phase_spans || []) {
+      if (!span.aligned) continue;
+      const startMs = Date.parse(span.started_at), endMs = Date.parse(span.ended_at);
+      const label = [workerPhaseLabels[span.phase] || span.phase, span.case_id].filter(Boolean).join(' · ');
+      const entry = {layer: 'worker', runId: run.run_id, phase: span.phase, label, span,
+        color: ({compile: '#fbbf24', accuracy: '#2dd4bf', benchmark: '#60a5fa', diagnostics: '#c4b5fd'})[span.phase] || '#94a3b8', startMs, endMs,
+        duration_s: span.duration_s, isPoint: startMs === endMs, sweepLabel: label};
+      bars.push(entry);
+      allSpans.push(entry);
+    }
+
+    const layerOrder = { run: 0, reservation: 1, job: 2, receipt: 3, worker: 4, activity: 5 };
     bars.sort((a, b) => (layerOrder[a.layer] - layerOrder[b.layer]) || (a.startMs - b.startMs));
     return { run, bars };
   });
@@ -769,11 +847,12 @@ function renderHarnessTimeline(el, tl, opts) {
   legendItems.push('<span class="tl-legend-item">任务调度窗</span>');
   if (hasReservations) legendItems.push('<span class="tl-legend-item"><i class="tl-dot" style="background:#f59e0b"></i>资源预留</span>');
   for (const [label, color] of usedOutcomes) {
-    legendItems.push(`<span class="tl-legend-item"><i class="tl-dot" style="background:${color}"></i>作业 · ${esc(label)}</span>`);
+    legendItems.push(`<span class="tl-legend-item"><i class="tl-dot" style="background:${color}"></i>执行请求 · ${esc(label)}</span>`);
   }
   if (hasAlignedReceipts) legendItems.push('<span class="tl-legend-item">已对齐回执</span>');
 
-  const covPill = `<span class="pill" title="已记录用时为并发去重活跃墙钟；任务累计时长含并行重叠">${summary.timed_run_count || 0}/${summary.run_count || 0} 个任务有计时 · 已记录用时 ${fmtDur(summary.active_wall_union_s || 0)} · 累计 ${fmtDur(summary.cumulative_run_s || 0)}</span>`;
+  const uncovered = Math.max(0, summary.wall_clock_span_s - summary.active_wall_union_s);
+  const covPill = `<span class="pill" title="取有起止时间的任务，重叠区间只算一次。未覆盖时段的实际活动未知。">${summary.timed_run_count || 0}/${summary.run_count || 0} 个任务有计时 · 调度窗覆盖 ${fmtDur(summary.active_wall_union_s || 0)} · 窗外 ${fmtDur(uncovered)} · 任务累计 ${fmtDur(summary.cumulative_run_s || 0)}</span>`;
 
   const renderableRows = rowModels.map(({ run, bars }) => ({
     renderRow(ctx, bgGridHtml, trackW) {
@@ -825,9 +904,19 @@ function renderHarnessTimeline(el, tl, opts) {
             if (obs.query_exit != null) obsParts.push(`query_exit=${obs.query_exit}`);
             if (obs.device_guard_started != null) obsParts.push(`guard_started=${obs.device_guard_started}`);
             if (obs.device_worker_started != null) obsParts.push(`worker_started=${obs.device_worker_started}`);
-            tipHead = `作业 ${j.job_id} · ${om.label} (${j.open ? '进行中' : fmtDur(j.duration_s || 0)})`;
+            tipHead = `${sp.label} · ${j.job_id} · ${om.label} (${j.open ? '进行中' : fmtDur(j.duration_s || 0)})`;
             tipBody = `终态=${j.final_status} · pool=${j.pool || '-'}${obsParts.length ? ' · ' + obsParts.join(', ') : ''}${obs.diagnostic_excerpt ? ' · ' + obs.diagnostic_excerpt : ''}`;
-            inlineTxt = w >= 64 ? `${om.label} ${fmtDur(j.duration_s || 0)}` : (w >= 30 ? fmtDur(j.duration_s || 0) : '');
+            inlineTxt = w >= 64 ? `${sp.label} ${fmtDur(j.duration_s || 0)}` : (w >= 30 ? fmtDur(j.duration_s || 0) : '');
+          } else if (sp.layer === 'activity') {
+            cls += ' source-activity';
+            tipHead = sp.label;
+            tipBody = sp.isPoint ? fmtClock(sp.startMs) : fmtClock(sp.startMs) + ' → ' + fmtClock(sp.endMs);
+            inlineTxt = sp.label;
+          } else if (sp.layer === 'worker') {
+            cls += sp.phase === 'compile' ? ' source-compile' : ' source-worker';
+            tipHead = sp.label;
+            tipBody = `${fmtClock(sp.startMs)} → ${fmtClock(sp.endMs)} · ${phaseDuration(sp.duration_s)} · ${sp.span.status === 'interrupted' ? '中断' : '完成'}`;
+            inlineTxt = sp.label;
           } else if (sp.layer === 'receipt') {
             cls += ' source-receipt';
             const r = sp.rec;
@@ -855,8 +944,9 @@ function renderHarnessTimeline(el, tl, opts) {
           <div class="tl-task-clock">${esc(run.run_id)} · ${esc(durTxt)}</div>
           <div class="tl-task-clock">${esc(run.admitted_at ? fmtClock(Date.parse(run.admitted_at)) : '起点未知')}–${esc(run.ended_at ? fmtClock(Date.parse(run.ended_at)) : timingStatusLabel(run.timing_status))}</div>
           ${recChip}
+          ${(run.phase_spans || []).length ? `<div class="tl-task-clock">${esc(phaseTotals(run))}</div>` : ''}
         </div>
-        <div class="tl-lane tl-task-lane" style="width:${trackW}px">${bgGridHtml || ''}${barsHtml}${emptyLaneMsg}</div>
+        <div class="tl-lane tl-task-lane ${bars.some(s => s.layer === 'worker') ? 'has-worker-phases' : ''} ${bars.some(s => s.layer === 'activity') ? 'has-activities' : ''}" style="width:${trackW}px">${bgGridHtml || ''}${barsHtml}${emptyLaneMsg}</div>
       </div>`;
     },
   }));

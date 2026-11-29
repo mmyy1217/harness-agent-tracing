@@ -12,7 +12,9 @@ agent-trace sync-harness --project-dir /path/to/workspace/.workspace/<project_id
 - Validates `project.json` (`operator-harness/project@1`), `search/tree.json` (`operator-harness/search@1` or `@2`), candidate manifests (`operator-harness/candidate@2`), TASK/RESULT headers (`operator-harness/node-task@4`, `operator-harness/node-result@4`), and referenced validation/evidence SHA-256 digests.
 - Reads facts from `search/tree.json` and accepted structured artifacts (never treats `STATE.md` as source of truth).
 - Separates candidate revisions (Attempts + source snapshots + parent-child diffs) from execution runs (multiple accuracy, performance, analysis, or closed-run items).
-- Uses real timestamps/durations only when present in `process-receipt@1`; never fabricates phase timing.
+- The task window spans coordinator admission through acceptance or closure. Resource reservations describe budget ownership. Execution requests span intent through their terminal event. These can overlap, and each measures a different activity.
+- Worker stages come from `HARNESS_PHASE_V1` records in the stdout log bound to the process receipt. Loading, case preparation, correctness, benchmarking, diagnostics and cleanup measure host wall time. TileLang JIT intervals can nest inside any of them. Device kernel samples retain their original units and protocol.
+- A sync imports completed or interrupted intervals after the process receipt is available. Place intervals on the shared axis only when their clocks fit the task and request boundaries. Historical timestamped TileLang begin/end lines support approximate elapsed seconds only. Uncovered time, missing boundaries and unsampled stages stay explicit.
 - Preserves distinct semantics:
   - `best_attempt_id`: fastest candidate by tracing's primary metric
   - `promoted_attempt_id` + `promoted_info.reason`: candidate explicitly promoted by the Operator Harness coordinator (`promote-candidate` / `tree["best"]`)

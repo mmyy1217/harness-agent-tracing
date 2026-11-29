@@ -302,6 +302,71 @@ def parse_aware_iso_instant(ts_str: Optional[str]) -> Optional[float]:
     return dt.timestamp()
 
 
+_PHASE_NAMES = {"setup", "cleanup", "prepare", "compile", "accuracy", "benchmark", "diagnostics", "transfer", "guard", "analysis", "edit", "report"}
+_JIT_LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+\[TileLang:tilelang\.jit\.kernel:INFO\].*?TileLang (begins|completes) to compile kernel `([^`]+)`")
+
+
+def _phase_log(workspace_root, project_dir, proc_ref, process, identity):
+    """Read only lines bound to the original process receipt. Legacy logs have no zone."""
+    logs = process.get("logs")
+    digest = logs.get("stdout.log") if isinstance(logs, dict) else None
+    if not digest or not isinstance(proc_ref, dict) or not isinstance(proc_ref.get("path"), str):
+        return []
+    if any(process.get(k) != v for k, v in identity.items()):
+        return []
+    ref = {"path": str(Path(proc_ref["path"]).with_name("stdout.log")), "sha256": digest}
+    path = _verify_ref(workspace_root, project_dir, ref, "phase timing stdout")
+    return _read_phase_lines(path, identity)
+
+
+def _read_phase_lines(path, identity):
+    rows, legacy, pending = [], [], {}
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if line.startswith("HARNESS_PHASE_V1 "):
+                try:
+                    row = json.loads(line[len("HARNESS_PHASE_V1 "):])
+                    if not isinstance(row, dict) or any(row.get(k) != v for k, v in identity.items()):
+                        continue
+                    phase = row.get("phase")
+                    seconds = row.get("duration_s")
+                    if phase not in _PHASE_NAMES or type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+                        continue
+                    if row.get("status") not in ("completed", "interrupted"):
+                        continue
+                    start = parse_aware_iso_instant(row.get("started_at"))
+                    end = parse_aware_iso_instant(row.get("ended_at"))
+                    paired = start is not None and end is not None and abs(end - start - seconds) < 1 and end >= start
+                    rows.append({"phase": phase, "duration_s": seconds, "status": row["status"],
+                                 "case_id": row.get("case_id") if isinstance(row.get("case_id"), str) else None,
+                                 "started_at": row.get("started_at") if paired else None,
+                                 "ended_at": row.get("ended_at") if paired else None, "source": "worker"})
+                except (TypeError, ValueError):
+                    continue
+            else:
+                match = _JIT_LOG.match(line)
+                if match:
+                    stamp, action, kernel = match.groups()
+                    try:
+                        instant = datetime.fromisoformat(stamp)
+                    except ValueError:
+                        continue
+                    if action == "begins":
+                        # Concurrent same-name compiles in a legacy log are ambiguous.
+                        depth, _ = pending.get(kernel, (0, None))
+                        pending[kernel] = depth + 1, (instant if depth == 0 else None)
+                    else:
+                        depth, start = pending.pop(kernel, (0, None))
+                        if depth > 1:
+                            pending[kernel] = depth - 1, None
+                        if start is not None and instant >= start:
+                            legacy.append({"phase": "compile", "case_id": None, "source": "jit_log_seconds",
+                                           "log_window": [kernel, start.isoformat(), instant.isoformat()],
+                                           "duration_s": (instant - start).total_seconds(), "status": "completed",
+                                           "started_at": None, "ended_at": None})
+    return rows if any(r["phase"] == "compile" for r in rows) else rows + legacy
+
+
 def decode_execution_receipts(
     workspace_root: Path,
     project_dir: Path,
@@ -346,6 +411,8 @@ def decode_execution_receipts(
         start_epoch: Optional[float] = None
         end_epoch: Optional[float] = None
         has_paired = False
+        phase_spans = []
+        phase_error = None
         proc_ref = rec.get("process")
         if proc_ref is not None:
             proc = _load_item_or_ref(workspace_root, project_dir, proc_ref, "process-receipt")
@@ -387,6 +454,13 @@ def decode_execution_receipts(
                 elapsed_seconds = e_ep - s_ep
                 elapsed_source = "paired_endpoints"
 
+            if rec_identity_ok:
+                try:
+                    phase_spans = _phase_log(workspace_root, project_dir, proc_ref, proc,
+                                            dict(project_id=rec_proj, run_id=rec_run, request_id=req_id))
+                except (HarnessContractError, OSError, ValueError) as exc:
+                    phase_error = str(exc)
+
         # Decode optional device-receipt@1 attestation without crashing on unreadable device receipts
         dev_ref = rec.get("device_receipt")
         dev_info: Optional[Dict[str, Any]] = None
@@ -420,6 +494,25 @@ def decode_execution_receipts(
                         dev_status = "malformed_conflicts"
                     else:
                         dev_status = str(dev_obj.get("status") or "")
+                    if dev_id_ok and isinstance(dev_obj.get("raw_files"), list) and not any(
+                            r["source"] == "worker" and r["phase"] == "compile" for r in phase_spans):
+                        # A guard may replay the worker's stdout. Only import additional, distinct JIT windows.
+                        seen = {tuple(r["log_window"]) for r in phase_spans if "log_window" in r}
+                        for raw in dev_obj["raw_files"]:
+                            if not isinstance(raw, dict) or not isinstance(raw.get("path"), str):
+                                continue
+                            if not re.search(r"(?:^|[-/])guard\.log$", raw["path"]):
+                                continue
+                            try:
+                                log_path = _verify_ref(workspace_root, project_dir, raw, "device guard timing log")
+                                guard_rows = _read_phase_lines(log_path, dict(project_id=rec_proj, run_id=rec_run, request_id=req_id))
+                            except (OSError, ValueError) as exc:
+                                phase_error = str(exc)
+                                continue
+                            for row in guard_rows:
+                                if "log_window" in row and tuple(row["log_window"]) not in seen:
+                                    phase_spans.append(dict(row, scope="guard"))
+                                    seen.add(tuple(row["log_window"]))
                     dev_info = {
                         "identity_ok": dev_id_ok,
                         "conflicts_valid": conflicts_valid,
@@ -479,6 +572,8 @@ def decode_execution_receipts(
                 "end_epoch": end_epoch,
                 "has_paired_endpoints": has_paired,
                 "clock_domain": clock_domain,
+                "phase_spans": phase_spans,
+                "phase_error": phase_error,
                 "attestation": attestation,
             }
         )
@@ -775,9 +870,20 @@ def load_job_observations(
             "supervisor_exit": _opt_int(obs_data.get("supervisor_exit")),
             "query_exit": _opt_int(obs_data.get("query_exit")),
             "diagnostic_excerpt": excerpt,
+            "purpose": obs_data["purpose"].strip()[:200] if isinstance(obs_data.get("purpose"), str) else None,
         }
         if isinstance(obs_data.get("conflicts"), list):
             verified_entry["conflicts_count"] = len(obs_data["conflicts"])
+        proc_ref = obs_data.get("process_receipt")
+        if proc_ref:
+            try:
+                proc = _load_item_or_ref(workspace_root, project_dir, proc_ref, "job process receipt")
+                if proc.get("schema") == "operator-harness/process-receipt@1":
+                    verified_entry["phase_spans"] = _phase_log(
+                        workspace_root, project_dir, proc_ref, proc,
+                        dict(project_id=project_id, run_id=expected_run, request_id=job_id))
+            except (HarnessContractError, OSError, ValueError) as exc:
+                verified_entry["phase_error"] = str(exc)
         verified[job_id] = verified_entry
     return verified, warnings
 
