@@ -67,6 +67,7 @@ from .harness.contracts import (
     summarize_receipt_timing,
 )
 from .harness.materials import collect_materials
+from .harness.strategies import case_assignments
 from .harness.projections import build_comparison_groups
 from .harness.timeline import extract_harness_timeline
 from .renderer import VIEWER_ASSETS_SIG, render_html, write_html_atomic
@@ -675,6 +676,8 @@ def _sync_harness_project_locked(
                 "source_sha256": cand_source_sha.get(cand_id),
                 "manifest_path": manifest_ref["path"],
                 "description": cand_prose,
+                "assignments": case_assignments(workspace_root, resolved_project_dir, cand_fields,
+                                                runs.get(prod_run, {})),
             }
             src_source_key = f"oh:cand-src:{cand_id}"
             declared_src_sha = (cand_fields.get("source_sha256") or "").strip()

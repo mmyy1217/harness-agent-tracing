@@ -821,6 +821,7 @@ def test_native_operator_harness_drawers_runtime(tmp_path):
               toggle(c, on) { if (on === undefined ? !classes.has(c) : on) classes.add(c); else classes.delete(c); },
               contains(c) { return classes.has(c); },
             },
+            addEventListener() {},
             querySelector() { return makeEl(); },
             querySelectorAll() { return []; },
           };
@@ -837,6 +838,7 @@ def test_native_operator_harness_drawers_runtime(tmp_path):
         js_dir.joinpath("state.js").read_text(encoding="utf-8"),
         js_dir.joinpath("layout.js").read_text(encoding="utf-8"),
         js_dir.joinpath("dag_unified.js").read_text(encoding="utf-8"),
+        js_dir.joinpath("case_strategies.js").read_text(encoding="utf-8"),
         js_dir.joinpath("drawer.js").read_text(encoding="utf-8"),
         js_dir.joinpath("matrix.js").read_text(encoding="utf-8"),
         js_dir.joinpath("timeline.js").read_text(encoding="utf-8"),

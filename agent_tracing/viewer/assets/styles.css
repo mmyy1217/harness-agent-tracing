@@ -906,3 +906,15 @@
     .material-layout aside { display: flex; max-height: 5.5em; border: 0; border-bottom: 1px solid var(--border); }
     .material-layout aside a { flex-shrink: 0; }
   }
+
+.case-group { padding:9px 0; border-top:1px solid var(--border); }
+.case-group strong { font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.case-shared,.case-origin,.case-history small { color:var(--muted); font-size:11px; }
+.case-shared { margin:0 0 8px; }
+.case-keys { display:flex; flex-wrap:wrap; gap:4px 8px; margin-top:5px; }
+.case-keys button { font:inherit; font-size:12px; font-variant-numeric:tabular-nums; padding:3px 5px; color:var(--text); background:var(--surface-2); border:1px solid transparent; border-radius:4px; overflow-wrap:anywhere; max-width:100%; }
+.case-keys button:hover,.case-keys button[aria-expanded=true] { color:var(--text-bright); border-color:var(--accent); }
+.case-history { margin:10px 0 0; padding:0; list-style:none; }
+.case-history li { display:grid; grid-template-columns:minmax(38px,max-content) 1fr; gap:12px; padding:5px 0; font-size:12px; overflow-wrap:anywhere; }
+.case-history small,.case-origin code,.case-origin small { display:block; overflow-wrap:anywhere; }
+.case-origin summary { cursor:pointer; }

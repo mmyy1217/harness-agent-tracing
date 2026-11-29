@@ -860,7 +860,7 @@ function renderHarnessCandidateDrawer(att, oh) {
   }
 
   // Tab 1: `概览与验收` — 100% Operator Harness native primitives, all expanded by default.
-  let html = '';
+  let html = renderCaseStrategies(oh, att.id);
 
   // 1. Candidate manifest (`candidate@2`) + native lineage + promotion (`tree.best`)
   const isPromoted = Boolean(DAG.promoted_attempt_id && DAG.promoted_attempt_id === att.id);
