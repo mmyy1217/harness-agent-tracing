@@ -596,7 +596,8 @@ function renderRunDrawer(run) {
       <div class="oh-kv-row"><span class="oh-kv-key">候选角色:</span><span class="oh-kv-val" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">输入:${inBtn} · 评测:${evBtn} · 产出:${prodBtns}</span></div>
       <div class="oh-kv-row"><span class="oh-kv-key">协调者时间:</span><span class="oh-kv-val">${run.admitted_at ? esc(fmtShortIso(run.admitted_at)) : '未记录准入'} → ${run.ended_at ? esc(fmtShortIso(run.ended_at)) : (run.open ? '进行中' : '未记录终态')}${run.duration_s != null ? ` (<b>${esc(fmtDur(run.duration_s))}</b>)` : ''}</span></div>
       ${run.summary ? `<div class="oh-kv-row"><span class="oh-kv-key">摘要:</span><span class="oh-kv-val" style="white-space:pre-wrap">${esc(run.summary)}</span></div>` : ''}
-      ${run.task_path ? `<div class="oh-kv-row"><span class="oh-kv-key">TASK:</span><span class="oh-kv-val"><code>${esc(run.task_path)}</code></span></div>` : ''}
+      ${run.task_path ? `<div class="oh-kv-row"><span class="oh-kv-key">TASK:</span><span class="oh-kv-val">${(ohData()?.materials || []).some(f => f.group === 'tasks' && f.path === run.task_path)
+        ? `<a href="${esc(materialLink('tasks',run.task_path))}">阅读任务契约</a>` : `<code>${esc(run.task_path)}</code>`}</span></div>` : ''}
       ${run.result_path ? `<div class="oh-kv-row"><span class="oh-kv-key">RESULT:</span><span class="oh-kv-val"><code>${esc(run.result_path)}</code></span></div>` : ''}
     </div>
   </div>`;
@@ -1079,6 +1080,11 @@ function renderDrawer() {
   const drawer = document.getElementById('detail-drawer');
   const resizer = document.getElementById('drawer-resizer');
   const sel = state.selection || { kind: null, id: null };
+  if (state.view === 'materials') {
+    drawer.classList.add('hidden');
+    if (resizer) resizer.classList.add('hidden');
+    return;
+  }
   if (sel.kind === 'warnings' && ohData()) {
     renderWarningsDrawer();
     return;

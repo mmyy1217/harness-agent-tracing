@@ -29,6 +29,7 @@ JS_ASSETS: Tuple[str, ...] = (
     "timeline.js",
     "profiling.js",
     "matrix.js",
+    "materials.js",
     "app.js",
 )
 

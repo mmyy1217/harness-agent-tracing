@@ -17,6 +17,7 @@ __STYLES__</style>
     <button id="tab-dag" class="active" onclick="switchView('dag')">演进图</button>
     <button id="tab-timeline" onclick="switchView('timeline')">时间线</button>
     <button id="tab-prof" onclick="switchView('profiling')">耗时</button>
+    <button id="tab-materials" onclick="location.hash='materials'" style="display:none">契约与基线</button>
     <button id="tab-matrix" onclick="switchView('matrix')" style="display:none" title="同口径对照表">对照表</button>
   </nav>
   <div class="header-right">
@@ -68,6 +69,7 @@ __STYLES__</style>
 
   <div id="timeline-view" class="timeline-view hidden"></div>
   <div id="profiling-view" class="profiling-view hidden"></div>
+  <div id="materials-view" class="materials-view hidden"></div>
   <div id="matrix-view" class="matrix-view hidden"></div>
 
   <div id="drawer-resizer" class="drawer-resizer hidden" title="拖动调整边栏宽度"></div>

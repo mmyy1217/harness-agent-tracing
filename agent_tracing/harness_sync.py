@@ -66,6 +66,7 @@ from .harness.contracts import (
     parse_harness_markdown,
     summarize_receipt_timing,
 )
+from .harness.materials import collect_materials
 from .harness.projections import build_comparison_groups
 from .harness.timeline import extract_harness_timeline
 from .renderer import VIEWER_ASSETS_SIG, render_html, write_html_atomic
@@ -2073,6 +2074,7 @@ def _sync_harness_project_locked(
             "last_upstream_event_id": last_upstream_event_id,
             "synced_at": sync_checked_at,
         },
+        "materials": collect_materials(resolved_project_dir, ordered_runs, candidates_view, run_records),
         "deliveries": _delivery_reports(resolved_project_dir, project_id, candidates_view, trace_store),
         "strategy_nodes": strategy_nodes_out,
         "candidates": candidates_view,

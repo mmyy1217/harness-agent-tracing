@@ -872,3 +872,37 @@
   .tl-task-lane.has-activities { min-height: 88px; }
   .tl-task-lane.has-worker-phases.has-activities { min-height: 114px; }
   .tl-task-lane .source-activity { bottom: 4px; top: auto; height: 13px; }
+
+  .materials-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .materials-view.hidden { display: none; }
+  .material-groups { display: flex; gap: 24px; flex-shrink: 0; padding: 0 24px; overflow: auto; border-bottom: 1px solid var(--border); }
+  .materials-view a { color: #93c5fd; }
+  .material-groups a { padding: 15px 2px 12px; text-decoration: none; color: var(--muted); white-space: nowrap; border-bottom: 2px solid transparent; }
+  .material-groups a[aria-current] { color: var(--text-bright); border-color: #60a5fa; }
+  .material-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(190px, 23vw, 300px) minmax(0, 1fr); }
+  .material-layout aside, .material-layout article { overflow: auto; }
+  .material-layout aside { border-right: 1px solid var(--border); padding: 12px; background: #0f1625; }
+  .material-layout aside a { display: block; padding: 9px 12px; border-radius: 5px; text-decoration: none; color: var(--text); overflow-wrap: anywhere; }
+  .material-layout aside a[aria-current] { background: #20324b; color: #b6d5ff; }
+  .material-layout aside a:hover { background: var(--surface-2); }
+  .material-layout aside small { display: block; color: var(--muted); font-family: monospace; margin-top: 3px; }
+  .material-layout article { padding: clamp(16px, 3vw, 40px); }
+  .material-layout h2 { font-size: 23px; margin: 0 0 8px; overflow-wrap: anywhere; }
+  .material-origin { font: 12px/1.65 monospace; color: var(--muted); overflow-wrap: anywhere; margin-bottom: 20px; }
+  .material-origin summary { cursor: pointer; width: fit-content; }
+  .material-related { margin: 0 0 16px; line-height: 1.8; }
+  .material-prose summary { cursor: pointer; color: var(--muted); }
+  .material-prose { max-width: 78ch; font-size: 14px; line-height: 1.7; }
+  .material-prose h3 { font-size: 17px; margin: 1.4em 0 .4em; }
+  .material-prose p { margin: .35em 0; overflow-wrap: anywhere; }
+  .material-prose pre, .material-table { overflow-x: auto; }
+  .material-prose table { border-collapse: collapse; }
+  .material-prose td, .material-prose th { padding: 5px 10px; text-align: left; border: 1px solid var(--border); }
+  .material-layout article .diff-pre { max-height: none; font-size: 13px; line-height: 1.65; }
+  .materials-view a:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
+  @media (max-width: 680px) {
+    .material-groups { gap: 14px; padding: 0 12px; }
+    .material-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .material-layout aside { display: flex; max-height: 5.5em; border: 0; border-bottom: 1px solid var(--border); }
+    .material-layout aside a { flex-shrink: 0; }
+  }

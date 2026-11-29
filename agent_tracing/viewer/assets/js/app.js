@@ -1,4 +1,5 @@
 function renderHeader() {
+  document.getElementById('tab-materials').style.display = ohData() ? '' : 'none';
   const meta = DAG.meta || {};
   const titleEl = document.getElementById('trace-title');
   const titleTxt = meta.title || meta.trace_id || 'Agent Tracing';
@@ -410,7 +411,12 @@ function closeDrawer() {
 
 function switchView(v) {
   if (v === 'profiling' && harnessTimelineData()) v = 'timeline';
+  if (state.view === 'materials' && v !== 'materials' && location.hash.startsWith('#materials')) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   state.view = v;
+  document.getElementById('tab-materials').classList.toggle('active', v === 'materials');
+  document.getElementById('materials-view').classList.toggle('hidden', v !== 'materials');
   state.drawerForcedInAltView = false;
   document.getElementById('tab-dag').classList.toggle('active', v === 'dag');
   document.getElementById('tab-timeline').classList.toggle('active', v === 'timeline');
@@ -425,6 +431,7 @@ function switchView(v) {
   renderOhBar();
   if (v === 'dag') renderDag();
   renderDrawer();
+  if (v === 'materials') renderMaterials();
   if (v === 'timeline') renderTimeline();
   if (v === 'profiling') renderProfiling();
   if (v === 'matrix') renderMatrix();
@@ -1000,6 +1007,7 @@ function reconcileSelectionAfterRefresh() {
 }
 
 function renderAll() {
+  if (state.view === 'materials') renderMaterials();
   renderHeader();
   renderDag();
   renderDrawer();
@@ -1035,6 +1043,7 @@ if (ohData()) {
   }
 }
 renderAll();
+routeMaterials();
 fitToView();
 if (typeof requestAnimationFrame === 'function') {
   requestAnimationFrame(() => fitToView());

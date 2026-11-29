@@ -21,6 +21,12 @@ agent-trace sync-harness --project-dir /path/to/workspace/.workspace/<project_id
   - `selected_attempt_id`: left `null` unless explicitly set for delivery/handoff
 - Strictly idempotent via stable upstream-derived `event_id`s: repeating `sync-harness` with no upstream changes appends `0` events.
 
+## Reading contracts, tests and baselines
+
+Open **契约与基线** in the viewer or append `#materials` to its URL. The same reader works in an offline HTML export. Project documents come from the selected project, node tasks and evaluation inputs come from run references, and initial implementation sources come from candidate manifests. The reader shows the originating path and a SHA-256 digest for each embedded text.
+
+The baseline reader follows local source links from the baseline run’s `BASELINE.md`, `SOURCE.md` and `PROTOCOL.md`. Link the actual implementation files or a source tarball from these records. Linked source archives are read in memory and text members are indexed individually. An external repository link documents provenance; its contents are not automatically downloaded.
+
 ## Recommended Operator Harness Hook Points
 
 1. **Separate installation from per-project enablement**: Install `agent-trace` once globally (validate with read-only `agent-trace doctor`; never run `doctor --repair` automatically). Each Operator Harness project explicitly opts in.
