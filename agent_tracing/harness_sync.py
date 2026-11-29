@@ -26,6 +26,7 @@ except ImportError:  # pragma: no cover - non-POSIX (e.g. Windows)
     fcntl = None  # type: ignore[assignment]
 import json
 import math
+import re
 from pathlib import Path
 import statistics
 import threading
@@ -72,6 +73,45 @@ from .store import TraceStore, atomic_write_json, sha256_file, utc_now
 
 
 SYNC_STATE_FILE = "harness_sync_state.json"
+
+
+def _delivery_reports(project_dir, project_id, candidates, store):
+    """Index local delivery contracts independently of search-tree promotions."""
+    reports = []
+    root = project_dir / "deliveries"
+    if not root.is_dir() or root.is_symlink():
+        return reports
+    for path in sorted(root.glob("*/DELIVERY.md")):
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            body = path.read_text(encoding="utf-8")
+            fields, _ = parse_harness_markdown(body)
+            if fields.get("contract") != "operator-harness/delivery@1" or fields.get("project_id") != project_id:
+                continue
+            cid = fields.get("candidate_id")
+            if cid is None:
+                # Older reports may link a packaged source and record its digest.
+                # Require a unique manifest match and verify that packaged file.
+                matches = set()
+                for filename in re.findall(r"\]\((?:\./)?([^/()\r\n]+)\)", body):
+                    source = path.parent / filename
+                    if source.is_symlink() or not source.is_file() or source == path:
+                        continue
+                    digest = sha256_file(source)
+                    if digest in body:
+                        matches.update(k for k, v in candidates.items() if v.get("source_sha256") == digest)
+                cid = next(iter(matches)) if len(matches) == 1 else None
+            artifact = store.reference_artifact(str(path), kind="delivery", copy_if_small=True)
+            reports.append({
+                "id": fields.get("delivery_id") or path.parent.name,
+                "candidate_id": cid if cid in candidates else None,
+                "readiness": fields.get("readiness"),
+                "snapshot": artifact.get("snapshot"),
+            })
+        except (OSError, UnicodeError, HarnessContractError):
+            continue
+    return reports
 
 
 def find_harness_managed_trace_conflict(
@@ -498,6 +538,7 @@ def _sync_harness_project_locked(
     verified_cand_evidence_paths: Dict[str, str] = {}
     cand_source_sha: Dict[str, str] = {}
     cand_producers: Dict[str, List[str]] = {}
+    candidates_view: Dict[str, Dict[str, Any]] = {}
     run_records: Dict[str, Dict[str, Any]] = {}
     decoded_receipts_by_run: Dict[str, List[Dict[str, Any]]] = {}
     standalone_runs: List[Dict[str, Any]] = []
@@ -540,9 +581,11 @@ def _sync_harness_project_locked(
             node_info = nodes.get(node_id) or {}
             node_hyp = str(node_info.get("hypothesis") or "").strip()
             node_scope = str(node_info.get("scope") or "").strip()
+            cand_prose = _extract_prose_summary(cand_body)
+            cand_first_line = next((ln.strip() for ln in cand_prose.splitlines() if ln.strip()), "")
             idea_parts = [p for p in (node_hyp, f"范围: {node_scope}" if node_scope else "") if p]
             cand_idea = "\n".join(idea_parts)
-            cand_title = node_hyp[:72] if node_hyp else f"{cand_id} ({node_id})"
+            cand_title = cand_first_line[:72] if cand_first_line else (node_hyp[:72] if node_hyp else f"{cand_id} ({node_id})")
             cand_ts = event_ts_by_op.get(("candidate", cand_id))
             cand_ts_unknown = cand_ts is None
 
@@ -613,6 +656,25 @@ def _sync_harness_project_locked(
                 require_sha256=not is_legacy_cand,
                 label=f"candidate {cand_id} source",
             )
+            cand_contract = str(cand_fields.get("contract") or "").strip() or None
+            raw_declared_source = str(cand_fields.get("source") or "").strip()
+            declared_source = (
+                raw_declared_source
+                if (raw_declared_source and raw_declared_source.lower() not in {"not_applicable", "none"})
+                else None
+            )
+            candidates_view[cand_id] = {
+                "candidate_id": cand_id,
+                "contract": cand_contract,
+                "search_node_id": node_id,
+                "parent_candidate": parent_cand if (isinstance(parent_cand, str) and parent_cand in candidates) else None,
+                "producer_run": prod_run if (prod_run and prod_run.lower() not in {"not_applicable", "none"}) else None,
+                "declared_source": declared_source,
+                "source": list(src_files),
+                "source_sha256": cand_source_sha.get(cand_id),
+                "manifest_path": manifest_ref["path"],
+                "description": cand_prose,
+            }
             src_source_key = f"oh:cand-src:{cand_id}"
             declared_src_sha = (cand_fields.get("source_sha256") or "").strip()
             if declared_src_sha and declared_src_sha.lower() not in {"not_applicable", "none"}:
@@ -646,7 +708,6 @@ def _sync_harness_project_locked(
                         manifest_ref["path"], kind="candidate_manifest", copy_if_small=True
                     )
                 )
-                cand_prose = _extract_prose_summary(cand_body)
                 trace_store.add_action(
                     primitive="write_kernel",
                     title=f"候选 {cand_id} 源码清单",
@@ -674,6 +735,10 @@ def _sync_harness_project_locked(
             task_fields, _ = parse_harness_markdown(task_path.read_text(encoding="utf-8"))
             _check_contract_version(task_fields, "operator-harness/node-task", 4, is_legacy_run, f"run {run_id} TASK")
             _check_doc_identity(task_fields, project_id, run_id, is_legacy_run, f"run {run_id} TASK")
+
+            for produced_id in cand_producers.get(run_id, []):
+                if task_fields.get("mechanism_id"):
+                    candidates_view[produced_id]["mechanism_id"] = task_fields["mechanism_id"]
 
             stage = str(run.get("stage") or task_fields.get("node") or "develop")
             queue_item_id = run.get("queue_item_id") or task_fields.get("queue_item_id")
@@ -2008,7 +2073,9 @@ def _sync_harness_project_locked(
             "last_upstream_event_id": last_upstream_event_id,
             "synced_at": sync_checked_at,
         },
+        "deliveries": _delivery_reports(resolved_project_dir, project_id, candidates_view, trace_store),
         "strategy_nodes": strategy_nodes_out,
+        "candidates": candidates_view,
         "standalone_runs": standalone_runs,
         "knowledge": {
             "checked_at": sync_checked_at,

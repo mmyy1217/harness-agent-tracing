@@ -766,7 +766,7 @@ def load_job_observations(
         elif isinstance(obs_data.get("source"), str) and obs_data["source"].strip():
             excerpt = obs_data["source"].strip()[:180]
 
-        verified[job_id] = {
+        verified_entry: Dict[str, Any] = {
             "path": ev_path_str,
             "observed_at": obs_data.get("observed_at") if isinstance(obs_data.get("observed_at"), str) else None,
             "device_guard_started": _opt_bool(obs_data.get("device_guard_started")),
@@ -776,6 +776,9 @@ def load_job_observations(
             "query_exit": _opt_int(obs_data.get("query_exit")),
             "diagnostic_excerpt": excerpt,
         }
+        if isinstance(obs_data.get("conflicts"), list):
+            verified_entry["conflicts_count"] = len(obs_data["conflicts"])
+        verified[job_id] = verified_entry
     return verified, warnings
 
 

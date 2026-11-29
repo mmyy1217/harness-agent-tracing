@@ -6,7 +6,9 @@ function renderDag() {
   }
   const nodesLayer = document.getElementById('nodes-layer');
   const edgesSvg = document.getElementById('edges-layer');
+  const candEdgesSvg = document.getElementById('cand-edges-layer');
   edgesSvg.style.left = '0px';
+  if (candEdgesSvg) candEdgesSvg.innerHTML = '';
   const leaves = terminalLeaves();
   const toggle = document.getElementById('fold-leaves');
   toggle.hidden = !leaves.size || state.view !== 'dag';
@@ -114,7 +116,7 @@ function renderDag() {
     const accTip = [accInfo.title, accInfo.detail, accInfo.target].filter(Boolean).join(' | ');
     const promReason = (DAG.promoted_info && DAG.promoted_info.reason) ? DAG.promoted_info.reason : '';
     const promTag = isPromoted
-      ? `<span class="pill" title="${esc(promReason)}" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ 协调者晋升</span>`
+      ? `<span class="pill" title="${esc(promReason || 'tree.best (promote-candidate)')}" style="background:rgba(139,92,246,.22);color:#c4b5fd;border-color:rgba(139,92,246,.5);font-size:10px;padding:0 5px">⬆ promoted</span>`
       : '';
     const selTag = isSelectedDelivery
       ? '<span class="pill" style="background:rgba(59,130,246,.22);color:#93c5fd;border-color:rgba(59,130,246,.5);font-size:10px;padding:0 5px">交付版本</span>'

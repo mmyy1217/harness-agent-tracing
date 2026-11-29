@@ -112,14 +112,14 @@ function renderProfiling() {
         <span>${sm.timed_run_count || 0}/${sm.run_count || 0} runs 已计时${sm.open_run_count ? ' · ' + sm.open_run_count + ' 进行中' : ''}</span>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <span class="pill" title="合并并行重叠区间后的活跃时间并集">已记录用时(并发去重): ${fmtDur(sm.active_wall_union_s || 0)}</span>
         <span class="pill" title="最早准入到最晚结束的总墙钟跨度">总墙钟跨度: ${fmtDur(sm.wall_clock_span_s || 0)}</span>
-        <span class="pill" title="合并并行重叠区间后的活跃时间并集">活跃墙钟(去重): ${fmtDur(sm.active_wall_union_s || 0)}</span>
-        <span class="pill" title="各已计时 Run 时长直接相加（阶段占比分母）">累加 Run 时长: ${fmtDur(sm.cumulative_run_s || 0)}</span>
-        <span class="pill" title="独立分母：按每个控制预留 reserve→settle 计一次">控制预留: ${rs.count || 0} 次 / ${fmtDur(rs.total_s || 0)} (作业 ${rs.job_count || 0} 次 / ${fmtDur(rs.total_job_s || 0)})</span>
+        <span class="pill" title="各已计时任务时长直接相加（阶段占比分母）">任务累计时长: ${fmtDur(sm.cumulative_run_s || 0)}</span>
+        <span class="pill" title="独立分母：按每个设备预留 reserve→settle 计一次">已预留设备时段: ${rs.count || 0} 次 / ${fmtDur(rs.total_s || 0)} (设备作业 ${rs.job_count || 0} 次 / ${fmtDur(rs.total_job_s || 0)})</span>
         <span class="pill" title="独立分母：去重后的验证进程回执耗时">验证回执: ${recS.count || 0} 条 / ${fmtDur(recS.total_s || 0)}</span>
       </div>
-      ${stageBars || '<div class="empty-state">暂无已完成计时的 Run</div>'}
-      ${poolRows ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><div style="font-size:11.5px;font-weight:600;color:var(--muted)">按资源池 (Pool) 控制面预留与作业明细（独立口径，不混入阶段占比）</div>${poolRows}</div>` : ''}
+      ${stageBars || '<div class="empty-state">暂无已完成计时的任务</div>'}
+      ${poolRows ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><div style="font-size:11.5px;font-weight:600;color:var(--muted)">按资源池 (Pool) 设备预留与作业明细（独立口径，不混入阶段占比）</div>${poolRows}</div>` : ''}
     </div>`;
   }
 

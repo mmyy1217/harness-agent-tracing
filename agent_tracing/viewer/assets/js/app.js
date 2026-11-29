@@ -1,10 +1,16 @@
 function renderHeader() {
   const meta = DAG.meta || {};
-  document.getElementById('trace-title').textContent = meta.title || meta.trace_id || 'Agent Tracing';
-  const targetEl = document.getElementById('meta-target');
+  const titleEl = document.getElementById('trace-title');
+  const titleTxt = meta.title || meta.trace_id || 'Agent Tracing';
   const targetTxt = [meta.operator, meta.target].filter(Boolean).join(' · ');
-  targetEl.textContent = targetTxt || 'Kernel Optimization';
-  targetEl.style.display = targetTxt ? 'inline-flex' : 'none';
+  titleEl.textContent = titleTxt;
+  titleEl.title = targetTxt ? `${titleTxt} (${targetTxt})` : titleTxt;
+  const targetEl = document.getElementById('meta-target');
+  if (targetEl) {
+    targetEl.textContent = targetTxt;
+    targetEl.title = targetTxt;
+    targetEl.style.display = (!ohData() && targetTxt) ? 'inline-block' : 'none';
+  }
 
   const gp = DAG.global_profiling || {};
   const measuredTotalS = gp.measured_total_s != null
@@ -18,24 +24,26 @@ function renderHeader() {
     const sm = htl.summary;
     const rs = sm.reservation_summary || {};
     const recS = sm.receipt_summary || {};
-    const resPart = rs.count > 0 ? ` · 控制预留 ${fmtDur(rs.total_s || 0)} (${rs.count}次)` : '';
-    const recPart = (recS.count > 0 && Number(recS.total_s || 0) > 0) ? ` · 回执 ${fmtDur(recS.total_s)}` : '';
+    const openPart = sm.open_run_count ? `，${sm.open_run_count} 进行中` : '';
     countsEl.textContent =
-      `${(DAG.attempts || []).length} 候选 · ${sm.timed_run_count || 0}/${sm.run_count || 0} runs · 活跃墙钟 ${fmtDur(sm.active_wall_union_s || 0)}${resPart}${recPart}`;
+      `已记录用时 ${fmtDur(sm.active_wall_union_s || 0)} (${sm.timed_run_count || 0}/${sm.run_count || 0} 个任务有计时${openPart})`;
     const tipLines = [
-      `总墙钟跨度: ${fmtDur(sm.wall_clock_span_s || 0)}`,
-      `活跃墙钟(并发去重): ${fmtDur(sm.active_wall_union_s || 0)}`,
-      `累加 Run 时长: ${fmtDur(sm.cumulative_run_s || 0)}`,
+      `候选数: ${(DAG.attempts || []).length}`,
+      `已记录用时（并发去重活跃墙钟）: ${fmtDur(sm.active_wall_union_s || 0)}`,
+      `最早准入到最晚结束跨度: ${fmtDur(sm.wall_clock_span_s || 0)}`,
+      `任务累计时长（含并行重叠）: ${fmtDur(sm.cumulative_run_s || 0)}`,
+      `计时覆盖: ${sm.timed_run_count || 0}/${sm.run_count || 0} 个任务有计时${openPart}（未计时或漏采任务未计入）`,
     ];
-    if (rs.count > 0) tipLines.push(`控制面预留: ${rs.count} 次 (${fmtDur(rs.total_s || 0)}) · 作业 ${rs.job_count || 0} 次 (${fmtDur(rs.total_job_s || 0)})`);
+    if (rs.count > 0) tipLines.push(`已预留设备时段: ${rs.count} 次 (${fmtDur(rs.total_s || 0)}) · 设备作业 ${rs.job_count || 0} 次 (${fmtDur(rs.total_job_s || 0)})`);
+    if (recS.count > 0 && Number(recS.total_s || 0) > 0) tipLines.push(`验证执行回执: ${recS.count} 条 (${fmtDur(recS.total_s || 0)})`);
     tipLines.push(covTxt);
     countsEl.title = tipLines.join('\n');
   } else {
     countsEl.textContent =
-      `${(DAG.attempts || []).length} 次尝试 · ${(DAG.edges || []).length} 条边 · ${hasMeasuredTiming ? '实测耗时 ' + fmtDur(measuredTotalS) : covTxt}`;
-    const unattrTipParts = [covTxt];
+      `${(DAG.attempts || []).length} 次尝试 · ${hasMeasuredTiming ? '已记录用时 ' + fmtDur(measuredTotalS) : covTxt}`;
+    const unattrTipParts = [`${(DAG.edges || []).length} 条边`, covTxt];
     if ((gp.unattributed_timed_attempts_s || 0) > 0) unattrTipParts.push(`阶段间未归类间隔: ${fmtDur(gp.unattributed_timed_attempts_s)}`);
-    if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入实测耗时）`);
+    if ((gp.unattributed_untimed_attempts_s || 0) > 0) unattrTipParts.push(`未计时尝试推断活跃间隔: ${fmtDur(gp.unattributed_untimed_attempts_s)}（不计入已记录用时）`);
     countsEl.title = unattrTipParts.join(' · ');
   }
 
@@ -58,31 +66,60 @@ function renderHeader() {
   if (cmpGroups.length > 0) {
     const parts = [];
     const tips = [];
-    if (DAG.selected_attempt_id) {
-      parts.push(`✓ 交付: ${DAG.selected_attempt_id}`);
-    }
-    if (DAG.promoted_attempt_id) {
-      const pGrp = cmpGroups.find(g => g.promoted_candidate_id === DAG.promoted_attempt_id);
-      parts.push(`⬆ 晋升: ${DAG.promoted_attempt_id}${pGrp ? ' (' + pGrp.group_id + ')' : ''}`);
+    const promId = DAG.promoted_attempt_id || null;
+    const selId = DAG.selected_attempt_id || null;
+    const pGrp = promId ? cmpGroups.find(g => g.promoted_candidate_id === promId) : null;
+    const singleGrp = cmpGroups.length === 1 ? cmpGroups[0] : null;
+    const singleFastestVer = singleGrp ? singleGrp.fastest_verified_candidate_id : null;
+    const singleFastestRaw = singleGrp ? singleGrp.fastest_candidate_id : null;
+    const allThreeSame = Boolean(
+      singleGrp && pGrp === singleGrp && promId && selId && singleFastestVer
+      && promId === selId && promId === singleFastestVer
+      && (!singleFastestRaw || singleFastestRaw === singleFastestVer)
+    );
+    const mergedGroupIds = new Set();
+
+    if (allThreeSame) {
+      parts.push(`✓ 当前交付 · ⬆ promoted ${promId} (${singleGrp.group_id} fastest)`);
+      mergedGroupIds.add(singleGrp.group_id);
+    } else {
+      if (selId) {
+        parts.push(`✓ 当前交付 ${selId}`);
+      }
+      if (promId) {
+        const matchesGrpFastest = Boolean(
+          pGrp && pGrp.fastest_verified_candidate_id === promId
+          && (!pGrp.fastest_candidate_id || pGrp.fastest_candidate_id === promId)
+        );
+        if (matchesGrpFastest) {
+          parts.push(`⬆ promoted ${promId} (${pGrp.group_id})`);
+          mergedGroupIds.add(pGrp.group_id);
+        } else {
+          parts.push(`⬆ promoted ${promId}${pGrp ? ' (' + pGrp.group_id + ')' : ''}`);
+        }
+      }
     }
     for (const g of cmpGroups) {
       const fVer = g.fastest_verified_candidate_id;
       const fRaw = g.fastest_candidate_id;
-      if (fRaw) {
+      if (fRaw && !mergedGroupIds.has(g.group_id)) {
         if (fVer && fVer !== fRaw) {
-          parts.push(`★ ${g.group_id}最快: ${fRaw}(未校验)/✓${fVer}`);
+          parts.push(`${g.group_id} fastest: ${fVer} （原始指标最优 ${fRaw}）`);
         } else if (fVer) {
-          parts.push(`★ ${g.group_id}最快: ${fVer}`);
+          parts.push(`${g.group_id} fastest: ${fVer}`);
         } else {
-          parts.push(`★ ${g.group_id}最快: ${fRaw}(未校验)`);
+          parts.push(`${g.group_id} 指标最优 ${fRaw}（无全项达标候选）`);
         }
       }
-      tips.push(`${g.group_id} [${String(g.comparison_identity || '').slice(0, 8)}]: ${g.backend || '-'} / ${g.metric} / ${g.statistic}`);
+      tips.push(`${g.group_id} [${String(g.comparison_identity || '').slice(0, 8)}]: ${g.backend || '-'} / ${g.metric} / ${g.statistic} (${(g.cases || []).length} cases)`);
     }
     if (parts.length) {
       bestEl.style.display = 'inline-flex';
       bestEl.textContent = parts.join(' · ');
-      bestEl.title = tips.join('\n');
+      const promTip = promId && DAG.promoted_info && DAG.promoted_info.reason
+        ? [`tree.best (promote-candidate ${promId}): ${DAG.promoted_info.reason}`, ...tips]
+        : tips;
+      bestEl.title = promTip.join('\n');
     } else {
       bestEl.style.display = meta.primary_metric ? 'inline-flex' : 'none';
       bestEl.textContent = '暂无可排名结果 · ' + (meta.primary_metric || '');
@@ -92,10 +129,10 @@ function renderHeader() {
     bestEl.style.display = 'inline-flex';
     const parts = [];
     if (DAG.selected_attempt_id) {
-      parts.push(`✓ 交付: ${DAG.selected_attempt_id}`);
+      parts.push(`✓ 当前交付 ${DAG.selected_attempt_id}`);
     }
     if (DAG.promoted_attempt_id) {
-      parts.push(`⬆ 晋升: ${DAG.promoted_attempt_id}`);
+      parts.push(`⬆ promoted ${DAG.promoted_attempt_id}`);
     }
     if (DAG.best_attempt_id) {
       if (DAG.best_verified_attempt_id && DAG.best_verified_attempt_id !== DAG.best_attempt_id) {
@@ -115,6 +152,17 @@ function renderHeader() {
     bestEl.textContent = '暂无可排名结果 · ' + (meta.primary_metric || '');
     bestEl.title = '';
   }
+
+  const deliveryLabels = ((ohCur && ohCur.deliveries) || [])
+    .filter(d => d.candidate_id)
+    .map(d => `交付 ${d.candidate_id}（${d.id} · ${d.readiness || '状态未知'}）`);
+  if (deliveryLabels.length) {
+    bestEl.textContent = [...deliveryLabels, bestEl.textContent].filter(Boolean).join(' · ');
+    bestEl.style.display = 'inline-flex';
+  }
+
+  const sep1 = document.getElementById('meta-sep-1');
+  if (sep1) sep1.style.display = (bestEl && bestEl.style.display !== 'none') ? 'inline-block' : 'none';
 
   const actors = [...new Set((DAG.attempts || []).map(a => a.actor).filter(Boolean))];
   const sel = document.getElementById('actor-filter');
@@ -149,29 +197,42 @@ function ohData() {
 
 function renderOhBar() {
   const oh = ohData();
-  const bar = document.getElementById('oh-bar');
   const isHarnessDag = Boolean(oh && state.view === 'dag');
   const btnBest = document.getElementById('btn-best');
   const btnRef = document.getElementById('btn-ref-edges');
-  if (btnBest) btnBest.style.display = state.view === 'dag' ? '' : 'none';
+  const btnFold = document.getElementById('fold-leaves');
+  if (btnBest) {
+    btnBest.style.display = state.view === 'dag' ? '' : 'none';
+    const hasBest = hasBestHighlightTarget();
+    btnBest.disabled = !hasBest;
+    btnBest.title = hasBest ? '高亮最优候选及其上游血缘路径' : '当前尚无可高亮的最优路径';
+    if (!hasBest && state.highlightBest) {
+      state.highlightBest = false;
+      btnBest.classList.remove('active');
+    }
+  }
   if (btnRef) {
-    btnRef.style.display = state.view === 'dag' ? '' : 'none';
-    if (isHarnessDag) {
-      btnRef.textContent = '显示全部代码继承边';
-      btnRef.classList.toggle('active', Boolean(state.showAllCodeEdges));
+    if (oh) {
+      btnRef.style.display = 'none';
     } else {
+      btnRef.style.display = state.view === 'dag' ? '' : 'none';
       btnRef.textContent = '显示思路参考边';
       btnRef.classList.toggle('active', Boolean(state.showRefEdges));
     }
+  }
+  if (btnFold && oh) {
+    btnFold.hidden = true;
   }
 
   const leg = document.getElementById('dag-legend');
   if (leg) {
     if (isHarnessDag) {
+      const hasPivot = (DAG.edges || []).some(e => e.type === 'pivoted_from');
       leg.innerHTML =
-        '<div class="legend-item"><span class="legend-line" style="background:#14b8a6"></span>策略父子演进 (N*)</div>' +
-        '<div class="legend-item"><span class="legend-line dashed-blue"></span>跨分支 / 选中代码继承 (code_from)</div>' +
-        '<div class="legend-item">点外框看策略与知识 · 点内嵌子卡看候选与代码 Diff · 双击聚焦</div>';
+        '<div class="legend-item"><span class="legend-line" style="background:#14b8a6"></span>策略分支</div>' +
+        '<div class="legend-item"><span class="legend-dot" style="background:#3b82f6"></span><span class="legend-line" style="background:#3b82f6"></span>代码继承 (code_from)</div>' +
+        (hasPivot ? '<div class="legend-item"><span class="legend-line dashed-red"></span>失败转向 (pivoted_from)</div>' : '') +
+        '<div class="legend-item">点外框看策略 · 点子卡高亮血缘与代码 Diff · 点空白取消</div>';
     } else {
       leg.innerHTML =
         '<div class="legend-item"><span class="legend-line" style="background:#3b82f6"></span>code_from（实线=代码继承）</div>' +
@@ -182,39 +243,78 @@ function renderOhBar() {
     }
   }
 
+  const tabProf = document.getElementById('tab-prof');
+  if (tabProf) {
+    tabProf.style.display = harnessTimelineData() ? 'none' : '';
+  }
   const tabMatrix = document.getElementById('tab-matrix');
   const mxGroups = (oh && Array.isArray(oh.comparison_groups)) ? oh.comparison_groups : [];
   if (tabMatrix) {
     tabMatrix.style.display = mxGroups.length > 0 ? '' : 'none';
-    tabMatrix.textContent = mxGroups.length > 1 ? `同口径对照 (${mxGroups.length}组)` : '同口径对照';
+    tabMatrix.textContent = mxGroups.length > 1 ? `对照表 (${mxGroups.length})` : '对照表';
   }
-  if (!bar) return;
+
+  const syncSlot = document.getElementById('oh-sync-slot');
+  const warnSlot = document.getElementById('oh-warn-slot');
+  const metaSlot = document.getElementById('oh-meta-slot');
   if (!oh) {
-    bar.style.display = 'none';
+    if (syncSlot) syncSlot.innerHTML = '';
+    if (warnSlot) warnSlot.innerHTML = '';
+    if (metaSlot) metaSlot.innerHTML = '';
     return;
   }
-  bar.style.display = 'flex';
+
   const proj = oh.project || {};
   const snodes = oh.strategy_nodes || [];
   const sruns = oh.standalone_runs || [];
   const kn = oh.knowledge || {};
   const warns = kn.warnings || [];
-  const wmTxt = `水位 ${proj.upstream_event_count || 0} 事件${proj.last_upstream_event_id ? ' (' + proj.last_upstream_event_id + ')' : ''}`;
-  const warnBtn = warns.length
-    ? `<button type="button" class="oh-chip warn" data-open-warnings="1">⚠ ${warns.length} 条知识/漂移提醒</button>`
-    : '<span class="oh-chip" style="color:#34d399;border-color:rgba(16,185,129,0.35)">✓ 知识校验正常</span>';
-  bar.innerHTML = `
-    <div class="oh-bar-group">
-      <span class="oh-chip primary">项目 ${esc(proj.project_id || '')}</span>
-      <span class="oh-chip">${esc(proj.tree_schema || 'search')}</span>
-      ${proj.current_node ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(proj.current_node)}">当前策略: ${esc(proj.current_node)}</button>` : ''}
-      <span>策略 ${snodes.length} · 候选 ${(DAG.attempts || []).length} · 独立Run ${sruns.length} · Hot ${(kn.hot || []).length} · Cooled ${(kn.cooled || []).length}</span>
-    </div>
-    <div class="oh-bar-group">
-      <span>${esc(wmTxt)}</span>
-      <span title="离线页面反映上次 sync-harness 检查时的快照状态">截至上次同步 ${esc(fmtShortIso(proj.synced_at || kn.checked_at))}</span>
-      ${warnBtn}
-    </div>`;
+  const hotCount = (kn.hot || []).length;
+  const cooledCount = (kn.cooled || []).length;
+  const syncDetailLines = [
+    `项目: ${proj.project_id || ''}`,
+    `账本协议版本: ${proj.tree_schema || 'search'}`,
+    `已同步事件: ${proj.upstream_event_count || 0} 条${proj.last_upstream_event_id ? ' (最新 ' + proj.last_upstream_event_id + ')' : ''}`,
+    `上次同步时间: ${fmtShortIso(proj.synced_at || kn.checked_at)}（离线视图反映上次 sync-harness 快照）`,
+  ];
+  const SYNC_ISSUE_KINDS = new Set(['sync_error', 'sync_lag', 'source_conflict', 'trace_id_collision', 'sync_stale']);
+  const syncIssueWarn = warns.find(w => SYNC_ISSUE_KINDS.has(String((w && w.kind) || '').toLowerCase()));
+  const syncAbnormal = Boolean(
+    proj.sync_error
+    || proj.source_conflict
+    || Number(proj.sync_lag || 0) > 0
+    || (proj.sync_status && proj.sync_status !== 'ok')
+    || syncIssueWarn
+  );
+  if (syncSlot) {
+    if (syncAbnormal) {
+      const issueTxt = proj.source_conflict
+        ? `来源冲突: ${proj.source_conflict}`
+        : (proj.sync_error
+          ? `同步失败: ${proj.sync_error}`
+          : (Number(proj.sync_lag || 0) > 0
+            ? `同步落后 ${proj.sync_lag} 条`
+            : (syncIssueWarn ? (syncIssueWarn.message || syncIssueWarn.kind) : `同步异常 (${proj.sync_status})`)));
+      syncSlot.innerHTML = `<button type="button" class="oh-chip danger" data-open-warnings="1" title="${esc(syncDetailLines.join('\n'))}">⚠ ${esc(issueTxt)}</button>`;
+    } else {
+      syncSlot.innerHTML = `<span class="oh-chip ok" title="${esc(syncDetailLines.join('\n'))}">✓ 已同步</span>`;
+    }
+  }
+  if (warnSlot) {
+    warnSlot.innerHTML = warns.length
+      ? `<button type="button" class="oh-chip warn" data-open-warnings="1" title="查看 ${warns.length} 条同步与知识提醒">⚠ ${warns.length}</button>`
+      : '';
+  }
+  if (metaSlot) {
+    const metaTip = [
+      `策略 ${snodes.length} · 候选 ${(DAG.attempts || []).length}${sruns.length ? ' · 独立任务 ' + sruns.length : ''}`,
+      `经验记录: Hot ${hotCount} · Cooled ${cooledCount}`,
+      ...syncDetailLines,
+    ].join('\n');
+    metaSlot.innerHTML = `
+      <span class="summary-text" style="color:var(--muted)" title="${esc(metaTip)}">${snodes.length} 策略 · ${(DAG.attempts || []).length} 候选</span>
+      ${proj.current_node ? `<button type="button" class="oh-chip-btn teal" data-strategy-id="${esc(proj.current_node)}" title="聚焦到当前活跃策略 ${esc(proj.current_node)}">当前策略 ${esc(proj.current_node)} ↗</button>` : ''}`;
+  }
 }
 
 
@@ -229,6 +329,9 @@ function selectStrategy(nid, focus) {
   if (!ohData() || !nid) return;
   if (state.view !== 'dag') switchView('dag');
   if (state.foldLeaves && foldableStrategyLeaves().has(nid)) state.foldLeaves = false;
+  state.highlightBest = false;
+  const bestBtn = document.getElementById('btn-best');
+  if (bestBtn) bestBtn.classList.remove('active');
   state.selection = { kind: 'strategy', id: nid };
   renderAll();
   if (focus) focusCanvasTarget('strategy', nid);
@@ -246,6 +349,7 @@ function selectRun(runId) {
   state.selection = { kind: 'run', id: runId };
   state.drawerForcedInAltView = true;
   renderDrawer();
+  if (state.view === 'dag') renderDag();
   if (state.view === 'timeline') renderTimeline();
 }
 
@@ -257,12 +361,16 @@ function selectAttempt(id, opts) {
     const ownerNid = findStrategyOwnerOfCandidate(id);
     if (ownerNid) {
       if (state.foldLeaves && foldableStrategyLeaves().has(ownerNid)) state.foldLeaves = false;
-      const sn = (ohData().strategy_nodes || []).find(n => n.id === ownerNid);
-      if (sn && (sn.candidate_ids || []).length > 4) state.expandedStrategies[ownerNid] = true;
+      if (state.collapsedStrategies && state.collapsedStrategies[ownerNid]) {
+        state.collapsedStrategies[ownerNid] = false;
+      }
     }
   } else if (state.foldLeaves && terminalLeaves().has(id)) {
     state.foldLeaves = false;
   }
+  state.highlightBest = false;
+  const bestBtn = document.getElementById('btn-best');
+  if (bestBtn) bestBtn.classList.remove('active');
   state.selection = { kind: 'attempt', id };
   if (state.view !== 'dag') state.drawerForcedInAltView = true;
   renderDag();
@@ -301,6 +409,7 @@ function closeDrawer() {
 
 
 function switchView(v) {
+  if (v === 'profiling' && harnessTimelineData()) v = 'timeline';
   state.view = v;
   state.drawerForcedInAltView = false;
   document.getElementById('tab-dag').classList.toggle('active', v === 'dag');
@@ -327,18 +436,19 @@ function switchDrawerTab(t) {
 }
 
 function toggleBestPath() {
+  if (!state.highlightBest && !hasBestHighlightTarget()) return;
   state.highlightBest = !state.highlightBest;
-  document.getElementById('btn-best').classList.toggle('active', state.highlightBest);
+  const bestBtn = document.getElementById('btn-best');
+  if (bestBtn) bestBtn.classList.toggle('active', state.highlightBest);
+  if (state.highlightBest && hasActiveSelection()) {
+    state.selection = { kind: null, id: null };
+    state.drawerForcedInAltView = false;
+    renderDrawer();
+  }
   renderDag();
 }
 
 function toggleRefEdges() {
-  if (ohData() && state.view === 'dag') {
-    state.showAllCodeEdges = !state.showAllCodeEdges;
-    renderOhBar();
-    renderDag();
-    return;
-  }
   state.showRefEdges = !state.showRefEdges;
   const btn = document.getElementById('btn-ref-edges');
   if (btn) btn.classList.toggle('active', state.showRefEdges);
@@ -417,7 +527,7 @@ function zoomBy(factor) {
 // Smooth Pan, Zoom-to-Cursor, Click-to-Deselect, and Middle/Space Panning
 const vp = document.getElementById('dag-viewport');
 vp.addEventListener('mousedown', e => {
-  if (e.target.closest('.zoom-hud') || e.target.closest('.legend')) return;
+  if (e.target.closest('.zoom-hud') || e.target.closest('.canvas-hud') || e.target.closest('.legend')) return;
   const isMiddle = e.button === 1;
   const isLeft = e.button === 0;
   if (!isMiddle && !isLeft) return;
@@ -498,7 +608,7 @@ window.addEventListener('mouseup', e => {
   if (state.panCandidate) {
     const wasMoved = state.dragMoved;
     const onCard = Boolean(e.target && e.target.closest && e.target.closest('.node-card'));
-    const onHud = Boolean(e.target && e.target.closest && (e.target.closest('.zoom-hud') || e.target.closest('.legend')));
+    const onHud = Boolean(e.target && e.target.closest && (e.target.closest('.zoom-hud') || e.target.closest('.canvas-hud') || e.target.closest('.legend')));
     state.panCandidate = false;
     state.dragging = false;
     state.dragMoved = false;
@@ -529,24 +639,29 @@ if (resizerEl) {
   });
 }
 
-// Custom Hover Tooltip for Edges
+// Custom Hover Tooltip for Edges (both background strategy layer and foreground candidate layer)
 const edgeTipEl = document.getElementById('edge-tooltip');
-document.getElementById('edges-layer').addEventListener('mousemove', e => {
-  const hit = e.target.closest('.edge-hit');
-  if (!hit || !edgeTipEl) {
+function bindEdgeTooltipLayer(svgEl) {
+  if (!svgEl) return;
+  svgEl.addEventListener('mousemove', e => {
+    const hit = e.target.closest('.edge-hit');
+    if (!hit || !edgeTipEl) {
+      if (edgeTipEl) edgeTipEl.style.display = 'none';
+      return;
+    }
+    const head = hit.getAttribute('data-tip-head') || '';
+    const body = hit.getAttribute('data-tip-body') || '';
+    edgeTipEl.innerHTML = `<div class="et-head">${esc(head)}</div>${body ? `<div>${esc(body)}</div>` : ''}`;
+    edgeTipEl.style.display = 'block';
+    edgeTipEl.style.left = Math.min(window.innerWidth - 360, e.clientX + 14) + 'px';
+    edgeTipEl.style.top = Math.min(window.innerHeight - 90, e.clientY + 14) + 'px';
+  });
+  svgEl.addEventListener('mouseleave', () => {
     if (edgeTipEl) edgeTipEl.style.display = 'none';
-    return;
-  }
-  const head = hit.getAttribute('data-tip-head') || '';
-  const body = hit.getAttribute('data-tip-body') || '';
-  edgeTipEl.innerHTML = `<div class="et-head">${esc(head)}</div>${body ? `<div>${esc(body)}</div>` : ''}`;
-  edgeTipEl.style.display = 'block';
-  edgeTipEl.style.left = Math.min(window.innerWidth - 360, e.clientX + 14) + 'px';
-  edgeTipEl.style.top = Math.min(window.innerHeight - 90, e.clientY + 14) + 'px';
-});
-document.getElementById('edges-layer').addEventListener('mouseleave', () => {
-  if (edgeTipEl) edgeTipEl.style.display = 'none';
-});
+  });
+}
+bindEdgeTooltipLayer(document.getElementById('edges-layer'));
+bindEdgeTooltipLayer(document.getElementById('cand-edges-layer'));
 
 // Keyboard shortcuts (+ / - / 0 / Esc / Space-pan / Arrow playhead nudge)
 window.addEventListener('keydown', e => {
@@ -587,16 +702,18 @@ window.addEventListener('keyup', e => {
   if (e.code === 'Space') { state.spaceDown = false; vp.style.cursor = ''; }
 });
 
-// Delegated click & double-click handlers for attempt / strategy selection (avoids inline JS interpolation / XSS)
-const ohBarEl = document.getElementById('oh-bar');
-if (ohBarEl) {
-  ohBarEl.addEventListener('click', e => {
+// Delegated click & double-click handlers for header status, summary bar, and attempt / strategy selection
+function bindOhActionClicks(el) {
+  if (!el) return;
+  el.addEventListener('click', e => {
     const warnBtn = e.target.closest('[data-open-warnings]');
     if (warnBtn) { openWarningsDrawer(); return; }
     const stratBtn = e.target.closest('[data-strategy-id]');
     if (stratBtn) { selectStrategy(stratBtn.getAttribute('data-strategy-id'), true); }
   });
 }
+bindOhActionClicks(document.getElementById('oh-bar'));
+bindOhActionClicks(document.querySelector('header'));
 document.getElementById('nodes-layer').addEventListener('click', e => {
   if (state.spaceDown) return;
   // Innermost target wins: fold toggle -> embedded candidate sub-card -> outer strategy card.
@@ -604,7 +721,7 @@ document.getElementById('nodes-layer').addEventListener('click', e => {
   if (expandBtn) {
     const nid = expandBtn.getAttribute('data-expand-strategy');
     if (nid) {
-      state.expandedStrategies[nid] = !state.expandedStrategies[nid];
+      state.collapsedStrategies[nid] = !state.collapsedStrategies[nid];
       renderDag();
     }
     return;
@@ -631,21 +748,13 @@ document.getElementById('nodes-layer').addEventListener('dblclick', e => {
     selectStrategy(stratCard.getAttribute('data-strategy-id'), true);
   }
 });
-document.getElementById('nodes-layer').addEventListener('mouseover', e => {
-  if (!ohData() || state.view !== 'dag') return;
-  const sub = e.target.closest('.cand-subcard[data-attempt-id]');
-  const nextHover = sub ? sub.getAttribute('data-attempt-id') : null;
-  if (nextHover !== state.hoveredCandId) {
-    state.hoveredCandId = nextHover;
-    if (typeof renderUnifiedSvgEdges === 'function') renderUnifiedSvgEdges();
-  }
-});
-document.getElementById('nodes-layer').addEventListener('mouseleave', () => {
-  if (!ohData() || state.hoveredCandId == null) return;
-  state.hoveredCandId = null;
-  if (typeof renderUnifiedSvgEdges === 'function') renderUnifiedSvgEdges();
-});
 document.getElementById('drawer-body').addEventListener('click', e => {
+  if (e.target.closest('a.artifact-link')) return;
+  const runJump = e.target.closest('[data-jump-run]');
+  if (runJump) {
+    selectRun(runJump.getAttribute('data-jump-run'));
+    return;
+  }
   const stratJump = e.target.closest('[data-strategy-id]');
   if (stratJump) {
     selectStrategy(stratJump.getAttribute('data-strategy-id'), true);
@@ -712,7 +821,7 @@ document.getElementById('drawer-body').addEventListener('click', e => {
 });
 const tlViewEl = document.getElementById('timeline-view');
 tlViewEl.addEventListener('mousedown', e => {
-  if (e.target.closest('.tl-toolbar')) return;
+  if (e.target.closest('.tl-toolbar, .tl-bottom')) return;
   const scroller = tlViewEl.querySelector('.tl-scroll');
   if (!scroller) return;
   if (e.button === 1 || (e.button === 0 && state.spaceDown)) {
@@ -768,6 +877,11 @@ tlViewEl.addEventListener('click', e => {
   if (e.target.closest('.tl-lane') || e.target.closest('.tl-ruler-track')) {
     setTimelinePlayheadAtClientX(e.clientX);
   }
+  const stratHit = e.target.closest('[data-strategy-id]');
+  if (stratHit) {
+    selectStrategy(stratHit.getAttribute('data-strategy-id'));
+    return;
+  }
   const runHit = e.target.closest('[data-run-id]');
   if (runHit) {
     selectRun(runHit.getAttribute('data-run-id'));
@@ -818,6 +932,7 @@ tlViewEl.addEventListener('mouseleave', () => {
 // the active playhead cross-section line (or cursor if no playhead is placed yet).
 tlViewEl.addEventListener('wheel', e => {
   if (!e.ctrlKey && !e.metaKey) return;
+  if (e.target.closest('.tl-bottom')) return;
   const scroller = tlViewEl.querySelector('.tl-scroll');
   if (!scroller || !state.tlAxis) return;
   e.preventDefault();
@@ -907,15 +1022,10 @@ function defaultSelectedAttemptId() {
 }
 
 if (ohData()) {
-  const fl = foldableStrategyLeaves();
-  state.foldLeaves = fl.size >= 3 && fl.size < (ohData().strategy_nodes || []).length;
-  const defCand = defaultSelectedAttemptId();
-  if (defCand) {
-    state.selection = { kind: 'attempt', id: defCand };
-  } else if ((ohData().strategy_nodes || []).length) {
-    const defStrat = (ohData().project && ohData().project.current_node) || ohData().strategy_nodes[0].id;
-    state.selection = { kind: 'strategy', id: defStrat };
-  }
+  // Start Operator Harness in full-width clean overview (`idle`) so the entire strategy + candidate
+  // graph and all code_from edges are immediately readable without dimming or drawer occlusion.
+  state.foldLeaves = false;
+  state.selection = { kind: null, id: null };
 } else {
   state.foldLeaves = terminalLeaves().size >= 3 && terminalLeaves().size < (DAG.attempts || []).length;
   const defId = defaultSelectedAttemptId();

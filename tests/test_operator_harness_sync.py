@@ -3545,3 +3545,22 @@ def test_dual_track_harness_trace_collision_guards(tmp_path: Path):
         assert rc_ok == 0, err_ok
     finally:
         os.chdir(old_cwd)
+
+
+def test_delivery_record_independent_of_tree_promotion(tmp_path):
+    project = _build_harness_project(tmp_path)
+    batch = project / "deliveries" / "release"
+    batch.mkdir(parents=True)
+    report = batch / "DELIVERY.md"
+    report.write_text(_md("Delivery", {"contract": "operator-harness/delivery@1",
+                          "project_id": "topk", "delivery_id": "release",
+                          "candidate_id": "C2", "readiness": "partial"}))
+    args = ["--json", "sync-harness", "--project-dir", str(project)]
+    rc, out, err = _run_cli(args)
+    assert rc == 0, err
+    assert json.loads(out)["promoted_candidate_id"] == "C1"
+    store = TraceStore(base_dir=tmp_path / ".agent-tracing", trace_id="harness-topk", workspace_root=tmp_path)
+    delivery, = build_dag(store)["operator_harness"]["deliveries"]
+    assert delivery["candidate_id"] == "C2"
+    assert (store.artifacts_dir / delivery["snapshot"]).read_bytes() == report.read_bytes()
+    assert json.loads(_run_cli(args)[1])["added_events"] == 0

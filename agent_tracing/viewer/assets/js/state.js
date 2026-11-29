@@ -4,9 +4,7 @@ const state = {
   drawerTab: 'flow',
   highlightBest: false,
   showRefEdges: true,
-  showAllCodeEdges: false,
-  expandedStrategies: {},
-  hoveredCandId: null,
+  collapsedStrategies: {},
   drawerWidth: Math.max(360, Math.round((typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5)),
   activeLoopIter: {},
   activeTreeBranch: {},
@@ -51,12 +49,12 @@ const state = {
 };
 
 const NODE_W = 256;
-const COMPOUND_W = 304;
+const COMPOUND_W = 316;
 const NODE_H = 128;
 const COL_GAP = 104;
 const ROW_GAP = 44;
-const TREE_H_GAP = 108;
-const TREE_V_GAP = 84;
+const TREE_H_GAP = 132;
+const TREE_V_GAP = 94;
 
 function isSelected(kind, id) {
   return Boolean(state.selection && state.selection.kind === kind && (id === undefined || state.selection.id === id));
@@ -133,17 +131,101 @@ function phaseLabel(phase) {
 }
 
 const JOB_OUTCOME_META = {
-  used_device: { label: '已用卡执行', color: '#0d9488' },
-  guard_exited_no_worker: { label: '守卫退出·未启动Worker', color: '#f59e0b' },
-  env_or_launch_failed: { label: '环境/启动失败', color: '#ea580c' },
-  unacquired: { label: '未获卡(0用量)', color: '#d97706' },
-  terminal_unsettled: { label: '已结束待结算', color: '#a78bfa' },
-  unknown: { label: '状态未知', color: '#64748b' },
-  in_flight: { label: '作业进行中', color: '#3b82f6' },
+  used_device: { label: '已执行设备任务', color: '#0d9488' },
+  guard_exited_no_worker: { label: '执行前退出，任务未启动', color: '#f59e0b' },
+  env_or_launch_failed: { label: '环境/启动失败，任务未启动', color: '#ea580c' },
+  unacquired: { label: '已结算 0 用量', color: '#d97706' },
+  terminal_unsettled: { label: '已结束，资源待结算', color: '#a78bfa' },
+  unknown: { label: '执行状态未知', color: '#64748b' },
+  in_flight: { label: '设备任务进行中', color: '#3b82f6' },
 };
 
 function jobOutcomeMeta(tag) {
   return JOB_OUTCOME_META[tag] || { label: tag || '未知', color: '#64748b' };
+}
+
+function describeJobOutcome(job, receiptSpans) {
+  const tag = job && job.outcome_tag ? job.outcome_tag : 'unknown';
+  const base = jobOutcomeMeta(tag);
+  const obs = (job && job.observation) || {};
+  const matchedRec = Array.isArray(receiptSpans) && job && job.job_id
+    ? receiptSpans.find(r => r && r.matched_job_id === job.job_id)
+    : null;
+  const hasExplicitConflict = Boolean(
+    obs.resource_conflict === true
+    || (Array.isArray(obs.conflicts) && obs.conflicts.length > 0)
+    || Number(obs.conflicts_count || 0) > 0
+    || (matchedRec && matchedRec.identity_ok !== false && Number(matchedRec.device_conflicts || 0) > 0)
+  );
+  let label = base.label;
+  if (tag === 'guard_exited_no_worker' && hasExplicitConflict) {
+    label = '设备被占用，本次未启动';
+  }
+  let startedWorker = null;
+  if (obs.device_worker_started === true) {
+    startedWorker = true;
+  } else if (
+    obs.device_worker_started === false
+    || ['guard_exited_no_worker', 'env_or_launch_failed'].includes(tag)
+  ) {
+    startedWorker = false;
+  }
+  return { tag, label, color: base.color, startedWorker, hasExplicitConflict };
+}
+
+function shortBackendLabel(backend) {
+  const b = String(backend || '').toLowerCase();
+  if (b === 'torch_npu' || b === 'ascend' || b === 'npu') return 'NPU';
+  if (b === 'cuda' || b === 'gpu') return 'GPU';
+  if (b === 'cpu') return 'CPU';
+  return backend ? String(backend) : '';
+}
+
+function formatGroupMetricName(g) {
+  const backend = String((g && g.backend) || '').toLowerCase();
+  const metric = String((g && g.metric) || '');
+  if ((backend === 'torch_npu' || backend === 'ascend') && metric === 'mean_device_busy_union_ms') {
+    return 'NPU 设备耗时';
+  }
+  if (backend === 'cpu' && metric === 'cpu_wall_ms') {
+    return 'CPU 墙钟';
+  }
+  const bLbl = shortBackendLabel(g && g.backend);
+  if (bLbl && metric) return `${bLbl} ${metric}`;
+  return metric || bLbl || (g && g.group_id) || '指标';
+}
+
+function formatGroupMetricValue(g, val) {
+  if (val == null) return '-';
+  // Comparison group aggregates are always computed from `performance.samples_ms`.
+  return `${fmtVal(val)} ms`;
+}
+
+function describeGroupDiffReason(groups) {
+  if (!Array.isArray(groups) || groups.length < 2) return '';
+  const diffs = [];
+  const uniq = fn => new Set(groups.map(fn).filter(v => v !== '' && v != null));
+  const backends = uniq(g => g.backend || '');
+  const metrics = uniq(g => g.metric || '');
+  const stats = uniq(g => g.statistic || '');
+  const caseSigs = uniq(g => (g.cases || []).map(c => c.id).join(','));
+  if (backends.size > 1) diffs.push(`后端 (${[...backends].join(' vs ')})`);
+  if (metrics.size > 1) diffs.push(`指标 (${[...metrics].join(' vs ')})`);
+  if (stats.size > 1) diffs.push(`统计量 (${[...stats].join(' vs ')})`);
+  if (caseSigs.size > 1) diffs.push(`用例集合 (${groups.map(g => `${g.group_id}:${(g.cases || []).length}用例`).join(' vs ')})`);
+  const hasUnverifiedContract = groups.some(g =>
+    g && (g.comparable_contract === false || g.comparison_source === 'unscoped' || g.comparison_source === 'declared')
+  );
+  if (!diffs.length) {
+    if (hasUnverifiedContract) {
+      return '缺少可验证的冻结评测契约（evaluation-plan@1），无法确认同口径，已按独立评测组隔离';
+    }
+    return '冻结评测契约或输入快照不同，分属独立评测组，不可直接互比';
+  }
+  if (hasUnverifiedContract) {
+    return `${diffs.join('、')}不同（且存在未声明冻结契约的记录），分属独立评测组，不可直接互比`;
+  }
+  return `${diffs.join('、')}不同，分属独立评测组，不可直接互比`;
 }
 
 const TIMING_STATUS_LABELS = {
@@ -178,10 +260,29 @@ function catStyle(cat) {
 }
 
 function displayTitle(att) {
-  const title = String(att.title || '').trim();
-  if (!title.startsWith(att.id)) return title;
+  const oh = (typeof ohData === 'function') ? ohData() : (DAG && DAG.operator_harness);
+  const ohCand = oh && oh.candidates && att && att.id ? oh.candidates[att.id] : null;
+  if (ohCand && ohCand.description) {
+    const firstLine = String(ohCand.description).split('\n').map(s => s.trim()).find(Boolean);
+    if (firstLine) return firstLine.slice(0, 72);
+  }
+  const title = String((att && att.title) || '').trim();
+  if (!att || !att.id || !title.startsWith(att.id)) return title;
   const suffix = title.slice(att.id.length).trimStart();
   return /^[:：]/.test(suffix) ? suffix.slice(1).trimStart() : title;
+}
+
+function hasBestHighlightTarget() {
+  const oh = (typeof ohData === 'function') ? ohData() : (DAG && DAG.operator_harness);
+  if (oh) {
+    if (DAG.promoted_attempt_id || DAG.selected_attempt_id) return true;
+    const cmpGroups = Array.isArray(oh.comparison_groups) ? oh.comparison_groups : [];
+    if (cmpGroups.length > 0) {
+      return cmpGroups.some(g => Boolean(g && g.fastest_verified_candidate_id));
+    }
+    return Boolean(DAG.best_attempt_id);
+  }
+  return Array.isArray(DAG.best_path) && DAG.best_path.length > 0;
 }
 
 function terminalLeaves() {
@@ -296,3 +397,7 @@ function computeHighlightSet(edges) {
   return set;
 }
 
+
+function harnessCandidateStatus(status) {
+  return status === 'regressed' ? '性能未达标' : status;
+}

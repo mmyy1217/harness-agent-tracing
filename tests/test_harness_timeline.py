@@ -655,3 +655,40 @@ def test_timeline_shared_used_reservation_and_missing_intent_stay_honest():
     assert jobs["j-ok"]["timing_status"] == "missing_start"
     assert jobs["j-ok"]["duration_s"] is None
 
+    # Without per-job observations on a shared positive-usage reservation, neither job is misclassified as 0-usage
+    # (`unacquired`) or `used_device`: both stay honestly `unknown`. Also, a mismatched device receipt identity
+    # must NOT export `device_conflicts`.
+    tl_unobs, _ = extract_harness_timeline(
+        project_id="p-shared",
+        tree=tree,
+        run_records={"r1": {"order_idx": 0, "search_node_id": "N0", "stage": "develop", "operation": "", "lifecycle_status": "accepted"}},
+        cand_producers={},
+        decoded_receipts_by_run={
+            "r1": [
+                {
+                    "project_id": "p-shared",
+                    "run_id": "r1",
+                    "request_id": "j-fail",
+                    "backend": "torch_npu",
+                    "status": "ok",
+                    "valid": True,
+                    "identity_ok": True,
+                    "elapsed_seconds": 5.0,
+                    "attestation": {
+                        "device_identity_ok": False,
+                        "device_conflicts_valid": True,
+                        "device_conflicts": 2,
+                        "device_status": "identity_mismatch",
+                        "device_exits_ok": False,
+                    },
+                }
+            ]
+        },
+        verified_observations={},
+        checked_at="2026-11-27T10:05:00+00:00",
+    )
+    unobs_jobs = {j["job_id"]: j for j in tl_unobs["runs"][0]["jobs"]}
+    assert unobs_jobs["j-fail"]["outcome_tag"] == "unknown"
+    assert unobs_jobs["j-ok"]["outcome_tag"] == "unknown"
+    assert tl_unobs["runs"][0]["receipt_spans"][0]["device_conflicts"] is None
+

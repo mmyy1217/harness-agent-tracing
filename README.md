@@ -17,7 +17,7 @@
 
 在 Operator Harness 工作区（如 `tilelang-mlir-ascend` 的受管工作区）中，**`.workspace/<project>/`（`project.json`、`search/tree.json`、候选与评测证据）是唯一权威事实源**。
 
-> **双轨隔离铁律**：在已启用 Operator Harness 的项目中，使用 Harness 受管技能 **`$harness-tracing`** 与 **`agent-trace sync-harness`** 幂等派生视图；**不要**再在同工作区挂载通用 `$agent-tracing` 或手动运行 `agent-trace init/attempt/run` 向 Harness 托管 trace 双写事件（CLI 内置了冲突保护拦截）。
+> **双轨隔离铁律**：在已启用 Operator Harness 的项目中，使用 Harness 受管技能 **`$harness-tracing-show`** 与 **`agent-trace sync-harness`** 幂等派生视图；**不要**再在同工作区挂载通用 `$agent-tracing` 或手动运行 `agent-trace init/attempt/run` 向 Harness 托管 trace 双写事件（CLI 内置了冲突保护拦截）。
 
 ### 1. 安装 `operator-harness` 分支 CLI（工作区仅需安装一次）
 
@@ -40,7 +40,7 @@ python3 -m pip install "git+https://github.com/mmyy1217/harness-agent-tracing.gi
 
 安装与启用分离：未启用的 Harness 项目零依赖、零开销；需要可视化的项目按项目粒度独立开启。
 
-- **方式 A（推荐，对话式）**：在 Operator Harness 工作区打开 Codex / Agent，直接输入 **`$harness-tracing`**（或在运行 `$harness-automatic` / `$harness-resume` 时说明“开启白盒追踪”），由受管技能自动完成状态检查、启用与存量追平。
+- **方式 A（推荐，对话式）**：在 Operator Harness 工作区打开 Codex / Agent，直接输入 **`$harness-tracing-show`**（或在运行 `$harness-automatic` / `$harness-resume` 时说明“开启白盒追踪”），由受管技能自动完成状态检查、启用与存量追平。 要解释某版的优化、父子 Diff 和交付取舍，使用 **`$harness-tracing-explain`**。
 - **方式 B（命令行）**：
 
 ```bash

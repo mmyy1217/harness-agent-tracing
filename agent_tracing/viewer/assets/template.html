@@ -11,33 +11,45 @@ __STYLES__</style>
 <header>
   <div class="brand">
     <h1 id="trace-title">Agent Tracing</h1>
-    <span class="pill" id="meta-target"></span>
-    <span class="pill" id="meta-counts"></span>
-    <span class="pill" id="meta-tokens" style="display:none"></span>
-    <span class="pill best" id="meta-best" style="display:none"></span>
+    <span class="meta-target-sub" id="meta-target" style="display:none"></span>
   </div>
-  <div class="toolbar">
-    <div class="tabs">
-      <button id="tab-dag" class="active" onclick="switchView('dag')">全局 DAG</button>
-      <button id="tab-timeline" onclick="switchView('timeline')">时间线</button>
-      <button id="tab-prof" onclick="switchView('profiling')">阶段耗时汇总</button>
-      <button id="tab-matrix" onclick="switchView('matrix')" style="display:none">同口径对照</button>
-    </div>
-    <button id="btn-best" onclick="toggleBestPath()">高亮最优路径</button>
-    <button id="btn-ref-edges" class="active" onclick="toggleRefEdges()">显示思路参考边</button>
-    <select id="actor-filter" onchange="renderAll(); fitToView();" style="display:none"></select>
-    <button id="fold-leaves" onclick="toggleLeaves()"></button>
-    <button onclick="fitToView()">适应画布</button>
+  <nav class="tabs" aria-label="视图切换">
+    <button id="tab-dag" class="active" onclick="switchView('dag')">演进图</button>
+    <button id="tab-timeline" onclick="switchView('timeline')">时间线</button>
+    <button id="tab-prof" onclick="switchView('profiling')">耗时</button>
+    <button id="tab-matrix" onclick="switchView('matrix')" style="display:none" title="同口径对照表">对照表</button>
+  </nav>
+  <div class="header-right">
+    <span id="oh-sync-slot" class="header-slot"></span>
+    <span id="oh-warn-slot" class="header-slot"></span>
     <button id="btn-live" onclick="toggleLive()" style="display:none">实时刷新: 开</button>
   </div>
 </header>
-<div id="oh-bar" class="oh-bar" style="display:none"></div>
+<div id="oh-bar" class="summary-bar">
+  <div class="summary-group">
+    <span class="pill best" id="meta-best" style="display:none"></span>
+    <span class="summary-sep" id="meta-sep-1" style="display:none"></span>
+    <span class="summary-text" id="meta-counts"></span>
+    <span class="pill" id="meta-tokens" style="display:none"></span>
+  </div>
+  <div class="summary-group">
+    <select id="actor-filter" onchange="renderAll(); if (state.view === 'dag') fitToView();" style="display:none"></select>
+    <span id="oh-meta-slot" class="summary-group"></span>
+  </div>
+</div>
 
 <div class="main">
   <div id="dag-viewport" class="viewport">
     <div id="canvas-stage" class="canvas-stage">
       <svg id="edges-layer" class="edges-layer"></svg>
       <div id="nodes-layer"></div>
+      <svg id="cand-edges-layer" class="edges-layer cand-edges-layer"></svg>
+    </div>
+    <div class="canvas-hud">
+      <button id="btn-ref-edges" class="active" onclick="toggleRefEdges()" style="display:none">显示思路参考边</button>
+      <button id="btn-best" onclick="toggleBestPath()">高亮最优</button>
+      <button id="fold-leaves" onclick="toggleLeaves()" hidden></button>
+      <button onclick="fitToView()" title="适应画布 (0)">适应画布</button>
     </div>
     <div id="dag-legend" class="legend">
       <div class="legend-item"><span class="legend-line" style="background:#3b82f6"></span>code_from（实线=代码继承）</div>

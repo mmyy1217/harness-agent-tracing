@@ -113,7 +113,11 @@ def _classify_job_outcome(
         return "terminal_unsettled"
     if final_status == "unknown":
         return "unknown"
-    return "in_flight" if not terminal else "unacquired"
+    if not terminal:
+        return "in_flight"
+    # Terminal job without per-job observation on a shared positive-usage reservation (or missing usage):
+    # keep outcome unknown rather than fabricating zero usage or attributing sibling usage.
+    return "unknown"
 
 
 def extract_harness_timeline(
@@ -483,15 +487,32 @@ def extract_harness_timeline(
                 "matched_job_id": matched_job_id,
                 "device_status": att_info.get("device_status"),
                 "device_exits_ok": att_info.get("device_exits_ok"),
+                "device_conflicts": (
+                    att_info.get("device_conflicts")
+                    if (att_info.get("device_identity_ok") is True and att_info.get("device_conflicts_valid") is True)
+                    else None
+                ),
             }
             if dedup_key in seen_receipts:
                 prev_sp = seen_receipts[dedup_key]
+                conflicts_disagree = prev_sp.get("device_conflicts") != span_obj.get("device_conflicts")
+                dev_status_disagree = prev_sp.get("device_status") != span_obj.get("device_status")
+                dev_exits_disagree = prev_sp.get("device_exits_ok") != span_obj.get("device_exits_ok")
                 if (
                     prev_sp.get("duration_s") != span_obj.get("duration_s")
                     or prev_sp.get("started_at") != span_obj.get("started_at")
                     or prev_sp.get("ended_at") != span_obj.get("ended_at")
                     or prev_sp.get("status") != span_obj.get("status")
+                    or dev_status_disagree
+                    or dev_exits_disagree
+                    or conflicts_disagree
                 ):
+                    if conflicts_disagree:
+                        prev_sp["device_conflicts"] = None
+                    if dev_status_disagree:
+                        prev_sp["device_status"] = None
+                    if dev_exits_disagree:
+                        prev_sp["device_exits_ok"] = None
                     warnings.append(
                         {
                             "severity": "warning",
