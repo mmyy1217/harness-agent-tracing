@@ -1901,5 +1901,20 @@ def build_dag(store: TraceStore) -> Dict[str, Any]:
         "event_count": len(events),
     }
     if isinstance(meta.get("operator_harness"), dict):
-        dag_out["operator_harness"] = meta["operator_harness"]
+        harness = meta["operator_harness"]
+        dag_out["operator_harness"] = harness
+        # An accepted run can produce multiple candidates, but only its selected
+        # candidate receives the acceptance event. Close the registration-only
+        # siblings without copying the selected candidate's evaluation outcome.
+        runs = (harness.get("execution_timeline") or {}).get("runs") or []
+        finished_siblings = {
+            cid for run in runs
+            if run.get("open") is False and run.get("lifecycle_status") == "accepted"
+            and run.get("evaluated_candidate_id")
+            for cid in run.get("produced_candidate_ids") or []
+            if cid != run["evaluated_candidate_id"]
+        }
+        for att in attempts_list:
+            if att["status"] == "running" and att["id"] in finished_siblings:
+                att["status"] = "producer_finished"
     return dag_out

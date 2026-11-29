@@ -399,5 +399,6 @@ function computeHighlightSet(edges) {
 
 
 function harnessCandidateStatus(status) {
+  if (status === 'producer_finished') return '本轮已结束';
   return status === 'regressed' ? '性能未达标' : status;
 }
