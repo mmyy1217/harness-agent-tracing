@@ -19,8 +19,8 @@
     --shadow: 0 8px 24px var(--day-shadow, rgba(2, 6, 23, 0.45));
   }
 
-  /* Daylight is the default. Night uses the archived palette in the fallbacks. */
-  :root:not([data-theme="dark"]) {
+  /* Both active themes share the same component tokens. */
+  :root[data-theme="light"] {
     color-scheme: light;
     --day-canvas: #f8fafc;
     --day-paper: #fff;
@@ -41,12 +41,35 @@
     --border-strong: #b7c3d0;
     --bg-grid: rgba(92, 115, 138, .18);
   }
-  :root[data-theme="dark"] { color-scheme: dark; }
-  :root:not([data-theme="dark"]) .viewport {
+  :root[data-theme="dark-v2"] {
+    color-scheme: dark;
+    --day-canvas: #141617;
+    --day-paper: #1c1f21;
+    --day-subtle: #232729;
+    --day-hover: #2b3032;
+    --day-ink: #e5e7e6;
+    --day-secondary: #acb3b2;
+    --day-blue: #a8c4d9;
+    --day-teal: #9ccbc0;
+    --day-green: #82c7a0;
+    --day-red: #e5a09d;
+    --day-rose: #d4a3af;
+    --day-amber: #dfc083;
+    --day-orange: #d9ab86;
+    --day-purple: #c2b3d4;
+    --day-shadow: rgba(0,0,0,.2);
+    --border: #323739;
+    --border-strong: #4d5658;
+    --accent: #9bc9bc;
+    --accent-glow: transparent;
+    --text-bright: #f1f2ef;
+    --shadow: 0 3px 10px rgba(0,0,0,.16);
+  }
+  :root[data-theme="light"] .viewport {
     background-image: radial-gradient(var(--bg-grid) 1px, transparent 1px);
     background-size: 18px 18px;
   }
-  :root:not([data-theme="dark"]) .tl-bar-text {
+  :root[data-theme="light"] .tl-bar-text {
     color: #172536;
     background: rgba(255,255,255,.9);
     text-shadow: none;
@@ -54,8 +77,8 @@
   }
   #theme-toggle { flex: none; line-height: 1; padding: 5px; }
   #theme-toggle svg { width: 15px; height: 15px; display: block; }
-  :root:not([data-theme="dark"]) .theme-day-icon,
-  :root[data-theme="dark"] .theme-night-icon { display: none; }
+  :root[data-theme="light"] .theme-day-icon,
+  :root[data-theme="dark-v2"] .theme-night-icon { display: none; }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; height: 100%;
@@ -967,3 +990,39 @@
   header .header-right { flex:0 1 auto; }
   header .tabs { order:1; flex:1 0 100%; overflow-x:auto; }
 }
+
+/* Dark V2 keeps color on the data. Navigation and reading surfaces share a
+   graphite ground, with edges rather than glows to identify selection. */
+:root[data-theme="dark-v2"] .viewport { background-image:none; }
+:root[data-theme="dark-v2"] :is(header, .summary-bar, .drawer-tabs, .tl-toolbar) {
+  background:var(--surface); border-color:var(--border);
+}
+:root[data-theme="dark-v2"] :is(.tabs, .canvas-hud, .legend, .zoom-hud) {
+  background:var(--surface); box-shadow:none; backdrop-filter:none;
+}
+:root[data-theme="dark-v2"] :is(button.active, .pill.best, .node-card, .cand-subcard) {
+  box-shadow:none;
+}
+:root[data-theme="dark-v2"] .pill.best {
+  background:transparent; border-color:transparent; padding-inline:0;
+}
+:root[data-theme="dark-v2"] .node-card {
+  background:var(--surface); border-color:var(--border-strong);
+}
+:root[data-theme="dark-v2"] .cand-subcard {
+  background:var(--surface-2); border-width:1px; border-color:var(--border-strong);
+}
+:root[data-theme="dark-v2"] :is(.node-card.current-strategy, .cand-subcard.best-cand) {
+  border-color:#64877c;
+}
+:root[data-theme="dark-v2"] :is(.node-card.selected, .node-card.selected-strategy, .cand-subcard.selected) {
+  border-color:var(--accent); outline:1px solid var(--accent);
+}
+:root[data-theme="dark-v2"] :is(.cand-group-row, .cand-group-row.secondary) {
+  background:transparent; border-color:transparent;
+}
+:root[data-theme="dark-v2"] .section { background:var(--surface); }
+:root[data-theme="dark-v2"] .tl-row:nth-child(even) { background:transparent; }
+:root[data-theme="dark-v2"] .tl-row:hover { background:var(--surface-2); }
+:root[data-theme="dark-v2"] .tl-row.selected { background:var(--day-hover); }
+:root[data-theme="dark-v2"] :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

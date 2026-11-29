@@ -1070,13 +1070,13 @@ if (LIVE_API) {
 
 function updateThemeButton() {
   const button = document.getElementById('theme-toggle');
-  const label = document.documentElement.dataset.theme === 'dark' ? '切换白日主题' : '切换深色主题';
-  button.title = label;
+  const label = document.documentElement.dataset.theme === 'light' ? '切换 Dark V2' : '切换白日主题';
+  button.title = (document.documentElement.dataset.theme === 'light' ? '白日模式' : 'Dark V2') + ' · ' + label;
   button.setAttribute('aria-label', label);
 }
 function toggleViewerTheme() {
   const root = document.documentElement;
-  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  root.dataset.theme = root.dataset.theme === 'light' ? 'dark-v2' : 'light';
   try { localStorage.setItem('agent-tracing.theme', root.dataset.theme); } catch (_) {}
   updateThemeButton();
 }

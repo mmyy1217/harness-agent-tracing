@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark-v2">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>__TITLE__ — Agent Tracing</title>
 <script type="text/javascript">
 try {
-  if (localStorage.getItem('agent-tracing.theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+  if (localStorage.getItem('agent-tracing.theme') === 'light') document.documentElement.dataset.theme = 'light';
 } catch (_) { /* Storage may be disabled on offline pages. */ }
 </script>
 <style>
@@ -26,7 +26,7 @@ __STYLES__</style>
     <button id="tab-matrix" onclick="switchView('matrix')" style="display:none" title="同口径对照表">对照表</button>
   </nav>
   <div class="header-right">
-    <button id="theme-toggle" type="button" onclick="toggleViewerTheme()" aria-label="切换深色主题" title="切换深色主题">
+    <button id="theme-toggle" type="button" onclick="toggleViewerTheme()" aria-label="切换白日主题" title="Dark V2 · 切换白日主题">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
         <path class="theme-night-icon" d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.7 8.7 0 1 0 20.5 14Z"/>
         <g class="theme-day-icon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
