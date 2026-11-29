@@ -907,14 +907,18 @@
     .material-layout aside a { flex-shrink: 0; }
   }
 
-.case-group { padding:9px 0; border-top:1px solid var(--border); }
-.case-group strong { font-size:13px; font-weight:600; overflow-wrap:anywhere; }
-.case-shared,.case-origin,.case-history small { color:var(--muted); font-size:11px; }
-.case-shared { margin:0 0 8px; }
-.case-keys { display:flex; flex-wrap:wrap; gap:4px 8px; margin-top:5px; }
-.case-keys button { font:inherit; font-size:12px; font-variant-numeric:tabular-nums; padding:3px 5px; color:var(--text); background:var(--surface-2); border:1px solid transparent; border-radius:4px; overflow-wrap:anywhere; max-width:100%; }
-.case-keys button:hover,.case-keys button[aria-expanded=true] { color:var(--text-bright); border-color:var(--accent); }
-.case-history { margin:10px 0 0; padding:0; list-style:none; }
-.case-history li { display:grid; grid-template-columns:minmax(38px,max-content) 1fr; gap:12px; padding:5px 0; font-size:12px; overflow-wrap:anywhere; }
-.case-history small,.case-origin code,.case-origin small { display:block; overflow-wrap:anywhere; }
-.case-origin summary { cursor:pointer; }
+.cm-scroll { overflow:auto; }
+.case-matrix table { border-collapse:collapse; width:100%; font-size:12px; font-variant-numeric:tabular-nums; }
+.case-matrix th,.case-matrix td { padding:7px 5px; text-align:center; border-bottom:1px solid var(--border); }
+.case-matrix th:first-child { position:sticky; left:0; text-align:left; background:var(--surface); }
+.case-matrix th[scope=row] { font-weight:500; white-space:nowrap; }
+.case-matrix th small { display:block; color:var(--muted); font-size:10px; font-weight:400; min-width:52px; overflow-wrap:anywhere; }
+.case-matrix i { display:inline-block; width:11px; height:11px; vertical-align:middle; }
+.cm-used i { border-radius:50%; background:#55cda1; }
+.cm-unused i { border:2px solid #e78888; border-radius:2px; }
+.cm-unknown i { height:2px; background:var(--muted); }
+.cm-key { display:flex; flex-wrap:wrap; gap:15px; margin:9px 0; }
+.cm-key,.case-matrix details { color:var(--muted); font-size:11px; }
+.cm-key i { margin-right:5px; }
+.case-matrix summary { cursor:pointer; }
+.case-matrix code { overflow-wrap:anywhere; }

@@ -67,7 +67,7 @@ from .harness.contracts import (
     summarize_receipt_timing,
 )
 from .harness.materials import collect_materials
-from .harness.strategies import case_assignments, strategy_labels
+from .harness.strategies import case_assignments, reviewed_origins, strategy_labels
 from .harness.projections import build_comparison_groups
 from .harness.timeline import extract_harness_timeline
 from .renderer import VIEWER_ASSETS_SIG, render_html, write_html_atomic
@@ -2060,6 +2060,7 @@ def _sync_harness_project_locked(
         knowledge_warnings.extend(obs_warnings)
         knowledge_warnings.extend(tl_warnings)
 
+    reviewed_origins(workspace_root, resolved_project_dir, candidates_view, cand_manifest_sha)
     operator_harness_view: Dict[str, Any] = {
         "schema": "agent-tracing/operator-harness-view@1",
         "project": {

@@ -1,5 +1,43 @@
 /* Unified Operator Harness Compound Strategy + Candidate Graph */
 
+// The graph and the case matrix share these implementation edges. Reference-only
+// links never establish adoption. Explicit case origins may name a sibling branch.
+function candidateLineageEdges(oh) {
+  const edges = (DAG.edges || []).filter(e => e.type === 'code_from' || e.type === 'absorbed');
+  const parents = new Map();
+  function index(e) {
+    if (!parents.has(e.target)) parents.set(e.target, []);
+    parents.get(e.target).push(e.source);
+  }
+  edges.forEach(index);
+  function reaches(start, ancestor) {
+    const stack = [start], seen = new Set();
+    while (stack.length) {
+      const cur = stack.pop();
+      if (cur === ancestor) return true;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      for (const source of parents.get(cur) || []) stack.push(source);
+    }
+    return false;
+  }
+  for (const {id} of DAG.attempts || []) {
+    const snapshot = oh.candidates?.[id]?.assignments;
+    if (!snapshot) continue;
+    const sources = new Set();
+    for (const [key, row] of Object.entries(snapshot.cases || {})) {
+      for (const source of row?.origins || snapshot.reviewed_origins?.[key] || []) sources.add(source);
+    }
+    for (const source of sources) {
+      if (!Object.hasOwn(oh.candidates, source) || reaches(id, source) || reaches(source, id)) continue;
+      const edge = {source, target:id, type:'absorbed', reason:'逐用例策略记录明确引用此候选'};
+      edges.push(edge);
+      index(edge);
+    }
+  }
+  return edges;
+}
+
 function buildUnifiedStrategyModel(oh) {
   const rawNodes = (oh && Array.isArray(oh.strategy_nodes)) ? oh.strategy_nodes : [];
   const allAttempts = DAG.attempts || [];
@@ -79,7 +117,7 @@ function buildUnifiedStrategyModel(oh) {
   // Extract authoritative `code_from` edges from full DAG.edges for parentage metadata
   // (so actor filtering never mislabels a derived candidate as root `首版`), while
   // restricting canvas-drawn `codeEdges` to visible endpoints.
-  const allCodeEdges = (DAG.edges || []).filter(e => e.type === 'code_from');
+  const allCodeEdges = candidateLineageEdges(oh);
   const codeEdges = allCodeEdges.filter(e => visById.has(e.source) && visById.has(e.target));
   const pivotEdges = (DAG.edges || []).filter(e => e.type === 'pivoted_from' && visById.has(e.source) && visById.has(e.target));
   const intraCodeEdgesByOwner = new Map();
@@ -104,6 +142,7 @@ function buildUnifiedStrategyModel(oh) {
   }
   const codeParentsByCand = new Map();
   for (const e of allCodeEdges) {
+    if (e.type !== 'code_from') continue;
     const arr = codeParentsByCand.get(e.target) || [];
     arr.push(e);
     codeParentsByCand.set(e.target, arr);
@@ -235,7 +274,7 @@ function computeUnifiedFocus(model) {
     while (up.length) {
       const cur = up.pop();
       for (const e of (visParentsByTarget.get(cur) || [])) {
-        const k = `code_from:${e.source}->${e.target}`;
+        const k = `${e.type}:${e.source}->${e.target}`;
         upstreamEdges.add(k);
         codeEdges.add(k);
         cands.add(e.source);
@@ -249,7 +288,7 @@ function computeUnifiedFocus(model) {
 
     // Direct 1-hop downstream code_from children
     for (const e of (visChildrenBySource.get(selAtt) || [])) {
-      const k = `code_from:${e.source}->${e.target}`;
+      const k = `${e.type}:${e.source}->${e.target}`;
       downstreamEdges.add(k);
       codeEdges.add(k);
       cands.add(e.target);
@@ -316,7 +355,7 @@ function computeUnifiedFocus(model) {
       const srcIn = localIds.has(e.source);
       const dstIn = localIds.has(e.target);
       if (srcIn || dstIn) {
-        const k = `code_from:${e.source}->${e.target}`;
+        const k = `${e.type}:${e.source}->${e.target}`;
         codeEdges.add(k);
         if (dstIn) upstreamEdges.add(k);
         else downstreamEdges.add(k);
@@ -373,7 +412,7 @@ function computeUnifiedFocus(model) {
   while (cStack.length) {
     const cur = cStack.pop();
     for (const e of (visParentsByTarget.get(cur) || [])) {
-      const k = `code_from:${e.source}->${e.target}`;
+      const k = `${e.type}:${e.source}->${e.target}`;
       upstreamEdges.add(k);
       codeEdges.add(k);
       cands.add(e.source);
@@ -895,6 +934,7 @@ function renderUnifiedSvgEdges() {
     </marker>
   </defs>`;
   const candDefs = `<defs>
+    <marker id="arr-absorbed" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34d399"/></marker>
     <marker id="arr-code" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
       <path d="M 0 1.0 L 9.2 5 L 0 9.0 z" fill="#3b82f6"/>
     </marker>
@@ -1068,8 +1108,8 @@ function renderUnifiedSvgEdges() {
   // Focus state (`hl`) drives styling ONLY — never geometry — so clicking cards never shifts routes.
   const drawableEdges = [];
   for (const e of (model.codeEdges || [])) {
-    const isCrossBranch = isCrossBranchEdge(e);
-    const edgeKey = `code_from:${e.source}->${e.target}`;
+    const isCrossBranch = isCrossBranchEdge(e) || e.type === 'absorbed';
+    const edgeKey = `${e.type}:${e.source}->${e.target}`;
     const srcA = resolveCandAnchor(e.source);
     const dstA = resolveCandAnchor(e.target);
     if (!srcA || !dstA) continue;
@@ -1175,7 +1215,7 @@ function renderUnifiedSvgEdges() {
     const y1 = r1.y + r1.h / 2;
     const y2 = r2.y + r2.h / 2;
     const needLabel = item.isPivot || item.isCrossBranch;
-    const pillText = item.isPivot ? '转向 · pivoted_from' : (needLabel ? '代码继承 · code_from' : '');
+    const pillText = item.edge.type === 'absorbed' ? '吸收优化' : item.isPivot ? '转向 · pivoted_from' : (needLabel ? '代码继承 · code_from' : '');
     const pillW = pillText ? estimatePillWidth(pillText) : 0;
     const pillH = 20;
     const ignSrc = new Set([srcA.owner]);
@@ -1508,7 +1548,8 @@ function renderUnifiedSvgEdges() {
     }
 
     const foldNote = (srcA.folded || dstA.folded) ? '（含已折叠端点，点击展开）' : '';
-    const kindLbl = it.isPivot ? '失败转向 (pivoted_from)' : '代码继承 (code_from)';
+    if (e.type === 'absorbed') { strokeCol = '#34d399'; arrId = 'arr-absorbed'; }
+    const kindLbl = e.type === 'absorbed' ? '吸收优化 (absorbed)' : it.isPivot ? '失败转向 (pivoted_from)' : '代码继承 (code_from)';
     const tipHead = esc(`${e.source} → ${e.target} · ${kindLbl}${foldNote}`);
     const tipBody = esc(e.reason || (it.isPivot ? `转向自 ${e.source}` : `代码继承自 ${e.source}`));
 
@@ -1521,7 +1562,7 @@ function renderUnifiedSvgEdges() {
     const touchesPrimaryAttempt = Boolean(
       hl && hl.mode === 'attempt' && (e.source === hl.primaryCand || e.target === hl.primaryCand)
     );
-    const showPillText = it.pillText || (touchesPrimaryAttempt ? (it.isPivot ? '转向 · pivoted_from' : '代码继承 · code_from') : '');
+    const showPillText = it.pillText || (touchesPrimaryAttempt ? (e.type === 'absorbed' ? '吸收优化' : it.isPivot ? '转向 · pivoted_from' : '代码继承 · code_from') : '');
     if (showPillText && !it.intra && !dimmed) {
       const bw = estimatePillWidth(showPillText);
       const bh = 20;

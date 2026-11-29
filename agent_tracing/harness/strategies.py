@@ -16,7 +16,7 @@ def strategy_labels(project):
     if not isinstance(data, dict):
         return {}
     return {group: {key: name for key, name in values.items() if isinstance(name, str) and name.strip()}
-            for group in ("strategies", "params")
+            for group in ("strategies", "params", "nodes")
             if isinstance(values := data.get(group), dict)}
 
 
@@ -38,7 +38,10 @@ def case_assignments(workspace, project, fields, producer):
         for row in rows.values():
             _require(isinstance(row, dict) and isinstance(row.get("strategies"), list) and row["strategies"]
                      and all(isinstance(s, str) and s.strip() for s in row["strategies"])
-                     and isinstance(row.get("params", {}), dict), "invalid case assignment")
+                     and isinstance(row.get("params", {}), dict)
+                     and isinstance(row.get("origins", []), list)
+                     and all(isinstance(origin, str) and origin for origin in row.get("origins", [])),
+                     "invalid case assignment")
     elif fields.get("launch") and fields.get("launch_sha256"):
         launch = {"path": fields["launch"], "sha256": fields["launch_sha256"]}
         try:
@@ -60,3 +63,23 @@ def case_assignments(workspace, project, fields, producer):
         except (OSError, ValueError, RecursionError):
             pass  # Older launch artifacts can be binaries, free text or absent.
     return {"cases": {key: rows.get(key) for key in (ids or rows)}, "evidence": ref}
+
+
+def reviewed_origins(workspace, project, candidates, manifests):
+    """Read optional retrospective mappings tied to immutable candidate and report digests."""
+    path = project / "strategy-history.json"
+    if not path.is_file() or path.is_symlink():
+        return
+    for cid, item in json.loads(path.read_bytes()).items():
+        if cid not in candidates or item.get("manifest_sha256") != manifests[cid]:
+            continue
+        _verify_ref(workspace, project, item["report"], "strategy history report")
+        assignments = candidates[cid]["assignments"]
+        reviews = item.get("cases", {})
+        if set(reviews) != set(assignments["cases"]):
+            continue
+        if any(not isinstance(ids, list) or any(origin not in candidates for origin in ids)
+               for ids in reviews.values()):
+            continue
+        assignments["reviewed_origins"] = reviews
+        assignments["review_source"] = item["report"]
