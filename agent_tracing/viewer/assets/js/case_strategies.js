@@ -1,9 +1,15 @@
 // Expand one case in place; ancestry follows candidate parents, including unknown revisions.
 let selectedStrategyCase = null;
 
-function strategyParams(row) {
+function strategyLabel(oh, group, key) {
+  const names = oh.strategy_labels?.[group];
+  return names && Object.hasOwn(names, key)
+    ? '<span title="'+esc(key)+'">'+esc(names[key])+'</span>' : esc(key);
+}
+
+function strategyParams(oh, row) {
   return Object.entries(row?.params || {}).map(([key, value]) =>
-    esc(key) + '=' + esc(typeof value === 'string' ? value : JSON.stringify(value))).join(' · ');
+    strategyLabel(oh, 'params', key) + ' ' + esc(typeof value === 'string' ? value : JSON.stringify(value))).join(' · ');
 }
 
 function caseHistory(oh, id, key) {
@@ -14,9 +20,9 @@ function caseHistory(oh, id, key) {
     const candidate = oh.candidates[id];
     const snapshot = candidate.assignments || {};
     const row = snapshot.cases?.[key];
-    const title = row ? row.strategies.map(esc).join(' + ')
+    const title = row ? row.strategies.map(s=>strategyLabel(oh,'strategies',s)).join(' + ')
       : Object.hasOwn(snapshot.cases || {}, key) ? '策略未记录' : '无此用例记录';
-    const params = strategyParams(row);
+    const params = strategyParams(oh, row);
     entries.push('<li><b>'+esc(id)+'</b><div>'+title+(params ? '<small>'+params+'</small>' : '')+'</div></li>');
     id = candidate.parent_candidate;
   }
@@ -38,10 +44,10 @@ function renderCaseStrategies(oh, id) {
     groups.get(code).keys.push(key);
   }
   const sharedLine = shared.length && groups.size > 1
-    ? '<p class="case-shared">全部用例共用　'+shared.map(esc).join(' + ')+'</p>' : '';
+    ? '<p class="case-shared">全部用例共用　'+shared.map(s=>strategyLabel(oh,'strategies',s)).join(' + ')+'</p>' : '';
   const content = [...groups.values()].map(({names, keys})=>{
-    const title = names === null ? '策略未记录' : names.length ? names.map(esc).join(' + ')
-      : groups.size === 1 ? shared.map(esc).join(' + ') : '仅共用策略';
+    const title = names === null ? '策略未记录' : names.length ? names.map(s=>strategyLabel(oh,'strategies',s)).join(' + ')
+      : groups.size === 1 ? shared.map(s=>strategyLabel(oh,'strategies',s)).join(' + ') : '仅共用策略';
     const active = selectedStrategyCase?.id === id && keys.includes(selectedStrategyCase.key)
       ? selectedStrategyCase.key : null;
     const buttons = keys.map(k=>'<button type="button" data-case-history="'+esc(k)+'" aria-expanded="'+(active===k)+'" title="查看参数与策略历史">'+esc(k)+'</button>').join('');

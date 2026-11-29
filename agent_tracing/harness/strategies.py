@@ -4,6 +4,22 @@ import json
 from .contracts import _require, _verify_ref
 
 
+def strategy_labels(project):
+    """Optional project-local display names. Recorded strategy IDs remain unchanged."""
+    path = project / "strategy-labels.json"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024:
+            return {}
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {group: {key: name for key, name in values.items() if isinstance(name, str) and name.strip()}
+            for group in ("strategies", "params")
+            if isinstance(values := data.get(group), dict)}
+
+
 def case_assignments(workspace, project, fields, producer):
     ids = []
     if producer.get("evaluation_plan"):
