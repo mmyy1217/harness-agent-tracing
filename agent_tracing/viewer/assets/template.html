@@ -40,6 +40,11 @@ __STYLES__</style>
 </div>
 
 <div class="main">
+  <aside id="pair-panel" aria-label="候选比较" hidden>
+    <div class="pair-head"><h2>候选比较</h2><button onclick="closePair()" aria-label="关闭候选比较">✕</button></div>
+    <div class="pair-inputs"><label>从<select id="pair-a"></select></label><label>到<select id="pair-b"></select></label></div>
+    <div id="pair-result" aria-live="polite"></div>
+  </aside>
   <div id="dag-viewport" class="viewport">
     <div id="canvas-stage" class="canvas-stage">
       <svg id="edges-layer" class="edges-layer"></svg>
@@ -48,6 +53,7 @@ __STYLES__</style>
     </div>
     <div class="canvas-hud">
       <button id="btn-ref-edges" class="active" onclick="toggleRefEdges()" style="display:none">显示思路参考边</button>
+      <button id="btn-pair" hidden onclick="openPair()" title="按住 Shift 依次点击两个候选">比较候选</button>
       <button id="btn-best" onclick="toggleBestPath()">高亮最优</button>
       <button id="fold-leaves" onclick="toggleLeaves()" hidden></button>
       <button onclick="fitToView()" title="适应画布 (0)">适应画布</button>

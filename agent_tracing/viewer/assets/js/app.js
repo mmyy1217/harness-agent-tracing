@@ -414,6 +414,7 @@ function switchView(v) {
   if (state.view === 'materials' && v !== 'materials' && location.hash.startsWith('#materials')) {
     history.replaceState(null, '', location.pathname + location.search);
   }
+  if (v !== 'dag') closePair(false);
   state.view = v;
   document.getElementById('tab-materials').classList.toggle('active', v === 'materials');
   document.getElementById('materials-view').classList.toggle('hidden', v !== 'materials');
@@ -735,7 +736,8 @@ document.getElementById('nodes-layer').addEventListener('click', e => {
   }
   const candCard = e.target.closest('[data-attempt-id]');
   if (candCard) {
-    selectAttempt(candCard.getAttribute('data-attempt-id'));
+    if (e.shiftKey && ohData()?.candidates?.[candCard.dataset.attemptId]) pickPair(candCard.dataset.attemptId);
+    else { closePair(false); selectAttempt(candCard.dataset.attemptId); }
     return;
   }
   const stratCard = e.target.closest('[data-strategy-id]');
@@ -1007,6 +1009,7 @@ function reconcileSelectionAfterRefresh() {
 }
 
 function renderAll() {
+  refreshPair();
   if (state.view === 'materials') renderMaterials();
   renderHeader();
   renderDag();
@@ -1044,6 +1047,7 @@ if (ohData()) {
 }
 renderAll();
 routeMaterials();
+routePair();
 fitToView();
 if (typeof requestAnimationFrame === 'function') {
   requestAnimationFrame(() => fitToView());

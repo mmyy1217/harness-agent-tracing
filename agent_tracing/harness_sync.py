@@ -676,6 +676,18 @@ def _sync_harness_project_locked(
                 "manifest_path": manifest_ref["path"],
                 "description": cand_prose,
             }
+            launch_ref = {"path": cand_fields.get("launch"), "sha256": cand_fields.get("launch_sha256")}
+            if launch_ref["sha256"] and launch_ref["path"]:
+                try:
+                    launch_path = _verify_ref(workspace_root, resolved_project_dir, launch_ref, "launch config")
+                    if launch_path.stat().st_size <= 192 * 1024:
+                        launch = json.loads(launch_path.read_bytes())
+                        configs = launch.get("static_configs") if isinstance(launch, dict) else None
+                        if isinstance(configs, dict):
+                            candidates_view[cand_id]["case_configs"] = configs
+                            candidates_view[cand_id]["case_config_ref"] = launch_ref
+                except (OSError, ValueError, RuntimeError, RecursionError):
+                    pass  # Launch artifacts may use any format. Compare only verified JSON mappings.
             src_source_key = f"oh:cand-src:{cand_id}"
             declared_src_sha = (cand_fields.get("source_sha256") or "").strip()
             if declared_src_sha and declared_src_sha.lower() not in {"not_applicable", "none"}:
