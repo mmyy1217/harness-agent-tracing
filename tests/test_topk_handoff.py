@@ -5,12 +5,12 @@ from pathlib import Path
 import sys
 from zipfile import ZipFile
 
-from agent_tracing.cli import main
-from agent_tracing.graph import build_dag
-from agent_tracing.ingest import ingest_payload
-from agent_tracing.runner import run_wrapped_command
-from agent_tracing.store import TraceStore
-from agent_tracing.usage import _build_attempt_windows, _match_attempt, sync_usage_to_store
+from harness_tracer.cli import main
+from harness_tracer.graph import build_dag
+from harness_tracer.ingest import ingest_payload
+from harness_tracer.runner import run_wrapped_command
+from harness_tracer.store import TraceStore
+from harness_tracer.usage import _build_attempt_windows, _match_attempt, sync_usage_to_store
 
 
 def test_sweep_bundle_round_trip(tmp_path: Path):

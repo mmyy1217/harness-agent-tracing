@@ -5,14 +5,14 @@ from pathlib import Path
 import sys
 from zipfile import ZipFile
 
-from agent_tracing.checker import check_trace
-from agent_tracing.cli import main as cli_main
-from agent_tracing.exporters import _fmt_dur, export_bundle
-from agent_tracing.graph import build_dag
-from agent_tracing.primitives import PHASE_COLORS, phase_color
-from agent_tracing.renderer import render_html
-from agent_tracing.runner import _is_sandbox_network_block, run_wrapped_command
-from agent_tracing.store import TraceStore
+from harness_tracer.checker import check_trace
+from harness_tracer.cli import main as cli_main
+from harness_tracer.exporters import _fmt_dur, export_bundle
+from harness_tracer.graph import build_dag
+from harness_tracer.primitives import PHASE_COLORS, phase_color
+from harness_tracer.renderer import render_html
+from harness_tracer.runner import _is_sandbox_network_block, run_wrapped_command
+from harness_tracer.store import TraceStore
 
 
 def test_result_evidence_action_auto_snapshot_and_bundle(tmp_path: Path):
@@ -278,7 +278,7 @@ def test_fastest_vs_verified_best_and_checker_warning(tmp_path: Path):
     assert by_id["A2"]["accuracy_status"] == "passed"
     assert by_id["A3"]["accuracy_status"] == "unverified"
 
-    from agent_tracing.exporters import format_summary
+    from harness_tracer.exporters import format_summary
 
     summary = format_summary(dag)
     assert "Best: A3 (unverified) | Verified best: A2" in summary
@@ -290,7 +290,7 @@ def test_fastest_vs_verified_best_and_checker_warning(tmp_path: Path):
     # Render and check --final -> should warn about best_unverified
     out_html = store.trace_dir / "index.html"
     out_html.write_text(html, encoding="utf-8")
-    from agent_tracing.checker import record_render_state
+    from harness_tracer.checker import record_render_state
 
     record_render_state(store, out_html, dag)
     report = check_trace(store, final=True)
@@ -452,7 +452,7 @@ def test_selected_attempt_accuracy_summary_and_metric_sources(tmp_path: Path):
     assert by_id["A1"]["metric_sources"]["speedup"]["kind"] == "attempt_updated"
     assert by_id["A1"]["metric_sources"]["latency_ms"]["source"] != by_id["A1"]["metric_sources"]["speedup"]["source"]
 
-    from agent_tracing.exporters import format_summary
+    from harness_tracer.exporters import format_summary
 
     summary = format_summary(dag)
     assert "latency_ms from R3" in summary
@@ -547,7 +547,7 @@ def test_multishape_measurements_extraction_and_table_rendering(tmp_path: Path):
 
     # Review regressions:
     # 1) Top-level measurement arrays are preserved losslessly (>200 rows + nested objects)
-    from agent_tracing.runner import _read_measurements
+    from harness_tracer.runner import _read_measurements
 
     top_list = tmp_path / "top_list.json"
     rows = [{"case": f"c{i}", "profile": {"cycles": i}} for i in range(205)]

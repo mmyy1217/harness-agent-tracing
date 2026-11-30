@@ -7,12 +7,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-from agent_tracing.cli import main as cli_main
-from agent_tracing.graph import build_dag
-from agent_tracing.ingest import ingest_payload
-from agent_tracing.renderer import render_html
-from agent_tracing.runner import _extract_regex_metrics, run_wrapped_command
-from agent_tracing.store import TraceStore
+from harness_tracer.cli import main as cli_main
+from harness_tracer.graph import build_dag
+from harness_tracer.ingest import ingest_payload
+from harness_tracer.renderer import render_html
+from harness_tracer.runner import _extract_regex_metrics, run_wrapped_command
+from harness_tracer.store import TraceStore
 
 
 def _ts(base: datetime, sec: float) -> str:

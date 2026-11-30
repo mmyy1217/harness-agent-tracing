@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "agent-trace guard --event post-tool --stdin-json --format claude-hook --stale-seconds 300 --cooldown-seconds 300"
+            "command": "harness-tracer guard --event post-tool --stdin-json --format claude-hook --stale-seconds 300 --cooldown-seconds 300"
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "agent-trace guard --event stop --stdin-json --format claude-hook"
+            "command": "harness-tracer guard --event stop --stdin-json --format claude-hook"
           }
         ]
       }

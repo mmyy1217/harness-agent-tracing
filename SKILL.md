@@ -11,8 +11,8 @@ Record **what you tried, what evidence motivated it, what happened, which outcom
 
 If the user invokes this skill with one of these short arguments, handle it directly and stop:
 - **`help`** (`/harness-tracer help`): Reply with a concise Chinese usage guide (how to start an optimization trace, core commands `init / attempt / run / update / sync-usage / render / check --final / serve`, optional `guard` hook, and `/harness-tracer update`). Do **not** modify any files.
-- **`update` / `upgrade`** (`/harness-tracer update`): Run `agent-trace upgrade` (pulls latest repo and automatically re-syncs any copy-mounted `SKILL.md` & `references/`) followed by `agent-trace doctor`, then report the new commit/version and skill mount status.
-- **`status` / `show`** (`/harness-tracer status`): Run `agent-trace show` and `agent-trace check` to summarize current trace progress and any warnings.
+- **`update` / `upgrade`** (`/harness-tracer update`): Run `harness-tracer upgrade` (pulls latest repo and automatically re-syncs any copy-mounted `SKILL.md` & `references/`) followed by `harness-tracer doctor`, then report the new commit/version and skill mount status.
+- **`status` / `show`** (`/harness-tracer status`): Run `harness-tracer show` and `harness-tracer check` to summarize current trace progress and any warnings.
 
 ## Core Principles
 
@@ -34,11 +34,11 @@ If the user invokes this skill with one of these short arguments, handle it dire
 
 ## Live recording and measurement
 
-Create the attempt **before** editing code or starting an experiment. Record each edit or analysis phase while it happens. Wrap each actual build, accuracy test, benchmark and profiler command separately with `agent-trace run --attempt ID --primitive NAME -- COMMAND`, including remote SSH commands. One wrapper around a whole pipeline records only its outer command. Never reconstruct live attempts in a batch at the end. For historical imports, preserve original timestamps and artifacts when available and leave unknown timing and usage unassigned.
+Create the attempt **before** editing code or starting an experiment. Record each edit or analysis phase while it happens. Wrap each actual build, accuracy test, benchmark and profiler command separately with `harness-tracer run --attempt ID --primitive NAME -- COMMAND`, including remote SSH commands. One wrapper around a whole pipeline records only its outer command. Never reconstruct live attempts in a batch at the end. For historical imports, preserve original timestamps and artifacts when available and leave unknown timing and usage unassigned.
 
 Every performance candidate must report the numeric primary metric declared at initialization, using the same unit, workload and comparison rule. Keep speedup as a separate number. For a sweep retain per-shape measurements and identify the comparison shape or aggregate explicitly. Failed compiles and unmeasured attempts should carry their actual status without invented metrics. Record which shapes and input distributions passed correctness. Attach the raw results and revision used. Keep attempt IDs out of titles and record each confirmed contributing branch using `--absorb`.
 
-For handoff, use `agent-trace export --format bundle --output experiment.zip`. The archive contains the original events, metadata, stored artifacts and offline viewer. Include externally referenced datasets or profiler directories separately when required for reproduction.
+For handoff, use `harness-tracer export --format bundle --output experiment.zip`. The archive contains the original events, metadata, stored artifacts and offline viewer. Include externally referenced datasets or profiler directories separately when required for reproduction.
 
 ## Quick Workflow
 
@@ -46,38 +46,38 @@ For handoff, use `agent-trace export --format bundle --output experiment.zip`. T
 
 Before tracing in an unfamiliar repo or harness, check `references/workspace-onboarding.md`:
 - Inspect how builds, correctness tests, benchmarks, and profilers are invoked.
-- Prefer **reusing** existing JSON/CSV outputs or harness logs via `agent-trace ingest` (or a small local adapter) instead of duplicating work.
+- Prefer **reusing** existing JSON/CSV outputs or harness logs via `harness-tracer ingest` (or a small local adapter) instead of duplicating work.
 - **Check for an existing trace before running `init`**:
   ```bash
-  agent-trace list
-  agent-trace show
+  harness-tracer list
+  harness-tracer show
   ```
-  - If a trace for this operator already exists, **resume it directly** (do **not** re-run `init` — continue with `agent-trace attempt --from <ID>`).
+  - If a trace for this operator already exists, **resume it directly** (do **not** re-run `init` — continue with `harness-tracer attempt --from <ID>`).
   - When multiple agents collaborate or hand off work, pass `--actor <name>` so each agent keeps its own `current_attempt` and attribution.
-  - Before pausing or handing off, run `agent-trace phase end` if a phase is open (long idle gaps > 5 min are also excluded from active `unattributed` time automatically).
+  - Before pausing or handing off, run `harness-tracer phase end` if a phase is open (long idle gaps > 5 min are also excluded from active `unattributed` time automatically).
 - Otherwise, initialize a new trace once per operator optimization task:
 
 ```bash
-agent-trace init "GEMM FP16 optimization" --operator gemm_fp16 --target "CUDA H100" --metric latency_ms
+harness-tracer init "GEMM FP16 optimization" --operator gemm_fp16 --target "CUDA H100" --metric latency_ms
 ```
 
-*(If not installed via `pip install -e .`, invoke `python3 -m agent_tracing` with the repo on `PYTHONPATH`.)*
+*(If not installed via `pip install -e .`, invoke `python3 -m harness_tracer` with the repo on `PYTHONPATH`.)*
 
 ### 1. Record an Attempt & Causal Links
 
 ```bash
 # Independent attempt (use --idea / --hypothesis for bottleneck + change + expected win)
-agent-trace attempt "Baseline tiled GEMM" --idea "建立可复现基线：按 64x64 分块并在 UB 中缓存权重，验证 FP64 参考精度并采集首轮 msprof 时延。"
+harness-tracer attempt "Baseline tiled GEMM" --idea "建立可复现基线：按 64x64 分块并在 UB 中缓存权重，验证 FP64 参考精度并采集首轮 msprof 时延。"
 
 # Failed pivot or inspired follow-up (minimum: title + relation + 1-sentence reason)
-agent-trace attempt "Adjust block tiling 64x128" \
+harness-tracer attempt "Adjust block tiling 64x128" \
   --pivot A2 \
   --code-from A1 \
   --reason "Double buffering spilled registers and gave no speedup" \
   --idea "针对 A2 寄存器溢出问题，回退至 A1 单缓冲并扩大 N 维分块至 128，提高单次 DMA 事务长度以降低 MTE2 占比。"
 
 # After editing kernel code: snapshot source file(s) for auto parent-child diff + write code-linked walkthrough
-agent-trace action write_kernel "实现 64x128 分块与原位写回" \
+harness-tracer action write_kernel "实现 64x128 分块与原位写回" \
   --target operators/gemm/kernel.py \
   --detail "1) 将 BLOCK_N 从 64 扩至 128，减少一半 GM->UB DMA 次数；2) 复用输入缓冲做原位写回，保持 UB 占用在 192KB 内；3) 尾块通过掩码边界处理。"
 ```
@@ -88,37 +88,37 @@ agent-trace action write_kernel "实现 64x128 分块与原位写回" \
 
 ```bash
 # Non-command phase (auto-timestamps & auto-closes previous open phase)
-agent-trace phase start analysis
-agent-trace action use_skill "Load roofline skill" --target ascend-roofline
-agent-trace action web_search "Check shared memory bank conflict" --target "https://docs.nvidia.com/..."
-agent-trace action cite_knowledge "Prior tiling rule" --target "knowledge/tiling.md"
+harness-tracer phase start analysis
+harness-tracer action use_skill "Load roofline skill" --target ascend-roofline
+harness-tracer action web_search "Check shared memory bank conflict" --target "https://docs.nvidia.com/..."
+harness-tracer action cite_knowledge "Prior tiling rule" --target "knowledge/tiling.md"
 
 # Wrap compile / accuracy / benchmark / profiler commands (auto-infers phase/primitive when omitted)
-agent-trace run -- make build
-agent-trace run --metric-regex "latency_ms=latency:\s*([0-9.]+)" -- python3 bench.py
+harness-tracer run -- make build
+harness-tracer run --metric-regex "latency_ms=latency:\s*([0-9.]+)" -- python3 bench.py
 # Remote server via SSH in sandboxed agents (e.g. Codex):
-#   - Preferred: request escalated/network permission for the ENTIRE `agent-trace run --phase ... -- ssh/runner ...` command (do not test inside a no-network sandbox first).
+#   - Preferred: request escalated/network permission for the ENTIRE `harness-tracer run --phase ... -- ssh/runner ...` command (do not test inside a no-network sandbox first).
 #   - Fallback (if policy only approves running the raw remote launcher directly): record the completed run with
-#     `agent-trace result "<title>" --status passed --primitive eval_perf --phase eval_perf --target "<exact cmd>" --duration <sec> --metric-json <results.json> --log <job.log>`
+#     `harness-tracer result "<title>" --status passed --primitive eval_perf --phase eval_perf --target "<exact cmd>" --duration <sec> --metric-json <results.json> --log <job.log>`
 # Windows shell built-ins: wrap with `cmd /c ...` or `powershell -Command ...`
 
 # Knowledge output primitives
-agent-trace action produce_hot_knowledge "Double buffer > 128KB spills UB"
-agent-trace action suggest_cool_knowledge "Promote UB budget rule"
+harness-tracer action produce_hot_knowledge "Double buffer > 128KB spills UB"
+harness-tracer action suggest_cool_knowledge "Promote UB budget rule"
 ```
 
 ### 3. Close Attempt, Render & Maintain
 
 ```bash
-agent-trace update --status abandoned --abandon-reason "No speedup; UB spilled"
-agent-trace update A3 --select --status improved --summary "Selected delivery baseline"  # mark persistent handoff/delivery baseline
-agent-trace render            # writes .agent-tracing/traces/<id>/index.html
-agent-trace render --all      # renders index.html for every trace in the workspace
-agent-trace show              # terminal summary + phase profiling
-agent-trace check --final     # verify primary metrics, closed phases, and fresh render before handoff
-agent-trace serve             # optional live preview at http://127.0.0.1:8765/
-agent-trace doctor [--repair] # verify skill mount, CLI version, and events.jsonl health
-agent-trace upgrade           # fast-forward pull the harness-tracer repo
+harness-tracer update --status abandoned --abandon-reason "No speedup; UB spilled"
+harness-tracer update A3 --select --status improved --summary "Selected delivery baseline"  # mark persistent handoff/delivery baseline
+harness-tracer render            # writes .agent-tracing/traces/<id>/index.html
+harness-tracer render --all      # renders index.html for every trace in the workspace
+harness-tracer show              # terminal summary + phase profiling
+harness-tracer check --final     # verify primary metrics, closed phases, and fresh render before handoff
+harness-tracer serve             # optional live preview at http://127.0.0.1:8765/
+harness-tracer doctor [--repair] # verify skill mount, CLI version, and events.jsonl health
+harness-tracer upgrade           # fast-forward pull the harness-tracer repo
 ```
 
 ## References

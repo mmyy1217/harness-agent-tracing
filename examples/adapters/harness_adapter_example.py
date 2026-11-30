@@ -2,8 +2,8 @@
 into the standard `agent-tracing/ingest@1` contract without coupling the core.
 
 Usage:
-    agent-trace init "Imported Harness Run" --metric latency_ms
-    agent-trace ingest --adapter examples/adapters/harness_adapter_example.py /path/to/harness_project
+    harness-tracer init "Imported Harness Run" --metric latency_ms
+    harness-tracer ingest --adapter examples/adapters/harness_adapter_example.py /path/to/harness_project
 """
 
 import json

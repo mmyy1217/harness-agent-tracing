@@ -17,7 +17,7 @@ Every `action`, `evidence`, or `result` carries a `primitive` name mapped to a v
 Any agent or harness can extend the vocabulary without modifying core code:
 
 ```bash
-agent-trace register-primitive run_ncu \
+harness-tracer register-primitive run_ncu \
   --category verify_diagnose \
   --label "Nsight Compute" \
   --default-phase profile

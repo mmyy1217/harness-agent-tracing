@@ -9,10 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from agent_tracing.exporters import export_mermaid, format_summary
-from agent_tracing.graph import build_dag
-from agent_tracing.renderer import render_html
-from agent_tracing.store import TraceStore
+from harness_tracer.exporters import export_mermaid, format_summary
+from harness_tracer.graph import build_dag
+from harness_tracer.renderer import render_html
+from harness_tracer.store import TraceStore
 
 
 def ts_at(base: datetime, offset_s: float) -> str:

@@ -5,10 +5,10 @@ from pathlib import Path
 import sys
 import threading
 
-from agent_tracing.cli import _run_doctor, main as cli_main
-from agent_tracing.ingest import ingest_payload
-from agent_tracing.runner import MAX_CAPTURED_LOG_CHARS, run_wrapped_command
-from agent_tracing.store import TraceStore
+from harness_tracer.cli import _run_doctor, main as cli_main
+from harness_tracer.ingest import ingest_payload
+from harness_tracer.runner import MAX_CAPTURED_LOG_CHARS, run_wrapped_command
+from harness_tracer.store import TraceStore
 
 
 def test_batch_is_thread_bound_and_other_thread_writes_survive_rollback(tmp_path: Path):
@@ -244,7 +244,7 @@ def test_batch_commit_stays_pinned_to_original_trace_despite_concurrent_set_curr
 
 
 def test_legacy_ingested_attempt_replay_does_not_overwrite_newer_status(tmp_path: Path):
-    from agent_tracing.graph import build_dag
+    from harness_tracer.graph import build_dag
 
     store = TraceStore(base_dir=tmp_path / ".agent-tracing", workspace_root=tmp_path)
     store.init_trace("Legacy Replay", trace_id="legacy-rep")
@@ -331,7 +331,7 @@ def test_low_frequency_progress_echoes_immediately_without_waiting_for_eof(tmp_p
 
 
 def test_doctor_validates_event_type_required_fields_and_dag_builds_after_repair(tmp_path: Path):
-    from agent_tracing.graph import build_dag
+    from harness_tracer.graph import build_dag
 
     base = tmp_path / ".agent-tracing"
     store = TraceStore(base_dir=base, workspace_root=tmp_path)
@@ -423,7 +423,7 @@ def test_unterminated_long_line_does_not_truncate_metric_at_line_buffer_edge(tmp
 
 
 def test_ingest_explicit_update_event_id_applies_new_update_on_replayed_attempt(tmp_path: Path):
-    from agent_tracing.graph import build_dag
+    from harness_tracer.graph import build_dag
 
     store = TraceStore(base_dir=tmp_path / ".agent-tracing", workspace_root=tmp_path)
     store.init_trace("Explicit Update ID", trace_id="exp-upd")
@@ -463,7 +463,7 @@ def test_ingest_explicit_update_event_id_applies_new_update_on_replayed_attempt(
 
 
 def test_doctor_rejects_non_dict_metrics_and_dag_builds_after_repair(tmp_path: Path):
-    from agent_tracing.graph import build_dag
+    from harness_tracer.graph import build_dag
 
     base = tmp_path / ".agent-tracing"
     store = TraceStore(base_dir=base, workspace_root=tmp_path)
@@ -509,7 +509,7 @@ def test_bare_usage_command_is_readonly_and_does_not_insert_empty_record(tmp_pat
 
 def test_discover_session_files_finds_cac_projects_directory(tmp_path: Path):
     from unittest import mock
-    from agent_tracing.usage import discover_session_files
+    from harness_tracer.usage import discover_session_files
 
     fake_home = tmp_path / "home"
     cac_proj = fake_home / ".cac" / "projects" / "demo"
@@ -526,6 +526,6 @@ def test_discover_session_files_finds_cac_projects_directory(tmp_path: Path):
         + "\n",
         encoding="utf-8",
     )
-    with mock.patch("agent_tracing.usage.Path.home", return_value=fake_home):
+    with mock.patch("harness_tracer.usage.Path.home", return_value=fake_home):
         found = discover_session_files(source="auto")
     assert ("claude", sess) in found

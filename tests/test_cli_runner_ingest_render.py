@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 import sys
 
-from agent_tracing.cli import main as cli_main
-from agent_tracing.graph import build_dag
-from agent_tracing.renderer import render_html
-from agent_tracing.store import TraceStore
+from harness_tracer.cli import main as cli_main
+from harness_tracer.graph import build_dag
+from harness_tracer.renderer import render_html
+from harness_tracer.store import TraceStore
 
 
 def test_cli_end_to_end_with_run_wrapper_and_render(tmp_path: Path):
@@ -114,8 +114,8 @@ def test_demo_script_runs_and_renders(tmp_path: Path):
 
 
 def test_renderer_no_inline_onclick_xss_and_mermaid_safe_ids(tmp_path: Path):
-    from agent_tracing.exporters import export_mermaid
-    from agent_tracing.ingest import ingest_payload
+    from harness_tracer.exporters import export_mermaid
+    from harness_tracer.ingest import ingest_payload
 
     store = TraceStore(base_dir=tmp_path / ".agent-tracing", workspace_root=tmp_path)
     store.init_trace("Security & Mermaid")

@@ -4,10 +4,10 @@ import json
 import re
 from pathlib import Path
 
-from agent_tracing.graph import build_dag
-from agent_tracing.ingest import ingest_payload
-from agent_tracing.renderer import render_html
-from agent_tracing.store import TraceStore
+from harness_tracer.graph import build_dag
+from harness_tracer.ingest import ingest_payload
+from harness_tracer.renderer import render_html
+from harness_tracer.store import TraceStore
 
 
 def _embedded_dag(html_text: str) -> dict:

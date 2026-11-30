@@ -1,6 +1,6 @@
 <h1 align="center">harness-tracer</h1>
 
-源码仓库与 Python 发行包名为 [harness-tracer](https://github.com/mmyy1217/harness-tracer)。命令行入口为 `agent-trace`，Python 模块为 `agent_tracing`，Skill 名为 `harness-tracer`。
+源码仓库与 Python 发行包名为 [harness-tracer](https://github.com/mmyy1217/harness-tracer)。命令行入口为 `harness-tracer`，Python 模块为 `harness_tracer`，Skill 名为 `harness-tracer`。迁移期间，旧命令 `agent-trace` 和旧导入 `agent_tracing` 仍可使用。历史数据继续从原目录读取。
 
 <p align="center"><strong>KernelAgent DAG White-Box Tracing, Swimlane Timeline &amp; Phase Profiling</strong></p>
 <p align="center">面向任意算子优化 Agent 的轻量、可插拔白盒链路工具 · Ascend / TileLang / CUDA / Triton 通用 · 纯 Python 3.9+ 标准库零依赖</p>
@@ -21,7 +21,7 @@
 
 #### 方式 A：让 Agent 一句话自动安装（推荐）
 
-在你的算子仓库中打开任意 AI Coding Agent（Antigravity / Codex / Claude Code 等），直接发送下面一句话即可自动完成 Skill 挂载与 `agent-trace` CLI 安装：
+在你的算子仓库中打开任意 AI Coding Agent（Antigravity / Codex / Claude Code 等），直接发送下面一句话即可自动完成 Skill 挂载与 `harness-tracer` CLI 安装：
 
 ```text
 请读取 https://raw.githubusercontent.com/mmyy1217/harness-tracer/main/INSTALL.md 并按里面的步骤帮我安装 harness-tracer。
@@ -40,8 +40,8 @@
 ```bash
 git clone https://github.com/mmyy1217/harness-tracer.git
 pip install -e ./harness-tracer
-agent-trace --version
-agent-trace doctor   # 验证 CLI 与 Skill 挂载状态
+harness-tracer --version
+harness-tracer doctor   # 验证 CLI 与 Skill 挂载状态
 ```
 
 ### 2. 在任意算子仓库中开始使用
@@ -60,7 +60,7 @@ agent-trace doctor   # 验证 CLI 与 Skill 挂载状态
 - **实时预览**：在另一个终端运行下面命令，边优化边在浏览器里看探索树实时生长：
 
 ```bash
-agent-trace serve   # 默认 http://127.0.0.1:8765/
+harness-tracer serve   # 默认 http://127.0.0.1:8765/
 ```
 
 ### 3. 常用 CLI 命令速览
@@ -71,28 +71,28 @@ agent-trace serve   # 默认 http://127.0.0.1:8765/
 
 ```bash
 # 首次初始化（默认 --lang zh-CN，可选 --lang en；已有 trace 先 list/show 接续，勿重复 init）
-agent-trace init "<任务标题>" --operator <算子名> --target "<硬件/后端>" --metric <主指标名>
+harness-tracer init "<任务标题>" --operator <算子名> --target "<硬件/后端>" --metric <主指标名>
 
 # 记录尝试与显式因果/代码关系（--from 默认自动继承代码 code_from；回退分支时用 --pivot + --code-from）
-agent-trace attempt "基线版本" --hypothesis "建立正确性与性能基线"
-agent-trace attempt "<优化方向 A>" --from A1 --reason "<基于上一轮分析的优化动机>"
-agent-trace attempt "<回退后的新方向 B>" --pivot A2 --code-from A1 --reason "<上一分支无收益，回退至 A1 重新探索>"
+harness-tracer attempt "基线版本" --hypothesis "建立正确性与性能基线"
+harness-tracer attempt "<优化方向 A>" --from A1 --reason "<基于上一轮分析的优化动机>"
+harness-tracer attempt "<回退后的新方向 B>" --pivot A2 --code-from A1 --reason "<上一分支无收益，回退至 A1 重新探索>"
 
 # 包装任意编译、精度验证、测速、Profile 命令（自动推断 phase/primitive、实时透传输出并捕获日志与指标）
-agent-trace run -- <你的编译命令>
-agent-trace run -- <你的精度验证命令>
-agent-trace run --metric-json <指标文件路径.json> -- <你的测速命令>
-agent-trace run -- <你的 profiling/simulator 命令>
+harness-tracer run -- <你的编译命令>
+harness-tracer run -- <你的精度验证命令>
+harness-tracer run --metric-json <指标文件路径.json> -- <你的测速命令>
+harness-tracer run -- <你的 profiling/simulator 命令>
 
 # 收尾、同步本地 Token 消耗、渲染离线单文件 HTML 与健康检查
-agent-trace update --status improved --summary "<实测结论与关键指标对比>"
-agent-trace sync-usage        # 旁路自动从本地 Codex/Claude 会话日志提取真实 Token 并按时间戳归属到各节点（对 Agent 0 负担）
-agent-trace render            # 生成 .agent-tracing/traces/<id>/index.html
-agent-trace render --all      # 批量重刷当前仓库下所有历史 trace
-agent-trace show              # 终端摘要、阶段耗时与 Token 统计
-agent-trace check [--final]   # 轻量语义与收尾体检（主指标有效数值、转向原因、未关闭阶段与渲染新鲜度）
-agent-trace doctor [--repair] # 检查 Skill 挂载、版本与 events.jsonl 完整性
-agent-trace upgrade           # 拉取工具仓库最新版本
+harness-tracer update --status improved --summary "<实测结论与关键指标对比>"
+harness-tracer sync-usage        # 旁路自动从本地 Codex/Claude 会话日志提取真实 Token 并按时间戳归属到各节点（对 Agent 0 负担）
+harness-tracer render            # 生成 .agent-tracing/traces/<id>/index.html
+harness-tracer render --all      # 批量重刷当前仓库下所有历史 trace
+harness-tracer show              # 终端摘要、阶段耗时与 Token 统计
+harness-tracer check [--final]   # 轻量语义与收尾体检（主指标有效数值、转向原因、未关闭阶段与渲染新鲜度）
+harness-tracer doctor [--repair] # 检查 Skill 挂载、版本与 events.jsonl 完整性
+harness-tracer upgrade           # 拉取工具仓库最新版本
 ```
 
 ### 4. 30 秒本地 Demo 体验
@@ -111,7 +111,7 @@ python3 examples/demo_trace.py
 | 视图层级 | 呈现内容 | 交互与用途 |
 | --- | --- | --- |
 | **全局 DAG 探索树** | 默认 50/50 分屏且自动选中最优/最新节点；从上到下对称树状布局 + PCB 正交电路走线，连线直接标注原始等宽标签（**实线 = 代码继承 `code_from` / `absorbed`，虚线 = 未复用代码的 `motivated_by` / `pivoted_from`**），并区分 `IMPROVED`（翠绿）/ `PASSED`（青蓝）/ `REGRESSED`（琥珀）/ `FAILED`（红）状态徽标。 | 滚轮以鼠标光标为中心无级缩放、拖拽平移、双击节点聚焦；支持高亮最优路径、按 `actor` 筛选、一键开关「显示思路参考边」。 |
-| **可拖动白盒抽屉** | 拖动左侧分隔条自由调节宽度，标题栏状态徽标与左侧卡片严格对齐，分 **执行流 / 耗时分布 / 因果血缘** 三个视角；`LOOP`、`TREE` 与操作流默认紧凑收起为带原语流、`success`/`failed` 浅绿/红标与指标摘要的胶囊，展开卡片直接显示原始英文原语名、触发命令（`agent-trace run/action/evidence`）与可点开的日志产物。 | 审阅单次尝试的事前「假设」与事后「结论」、内部反复编译/重试轮次、引用的知识/Skill 及 profiler 证据。 |
+| **可拖动白盒抽屉** | 拖动左侧分隔条自由调节宽度，标题栏状态徽标与左侧卡片严格对齐，分 **执行流 / 耗时分布 / 因果血缘** 三个视角；`LOOP`、`TREE` 与操作流默认紧凑收起为带原语流、`success`/`failed` 浅绿/红标与指标摘要的胶囊，展开卡片直接显示原始英文原语名、触发命令（`harness-tracer run/action/evidence`）与可点开的日志产物。 | 审阅单次尝试的事前「假设」与事后「结论」、内部反复编译/重试轮次、引用的知识/Skill 及 profiler 证据。 |
 | **时间线流水图** | 切入时**自动收起右侧抽屉**全屏展示（点击行按需再展开）；每行一个 Attempt，按真实时间戳绘制精确硬边界矩形色块；支持一键 **`省略长时段 (...)`**、**鼠标定点滚轮缩放（最高 64x）** 及 `1x–32x` 快捷倍率。 | 直观回放整个优化过程的时间排布、多版本交替对测（Interleaved Benchmark）与长耗时阻塞点。 |
 | **阶段耗时与 Token 汇总** | 按阶段汇总全局与单次尝试耗时（自动扣除同 actor 内嵌套重叠、跨 Attempt 切换间隔及 >5 分钟的长暂停，避免虚高）；若已同步或上报 Token，自动展示全局总 Token、缓存命中率与各节点 Token 消耗条。 | 定位优化瓶颈究竟在等待设备、改代码、编译、评测还是性能剖析，并一眼识别哪条失败分支消耗了最多 Token。 |
 
@@ -141,10 +141,10 @@ python3 examples/demo_trace.py
 ## 外部 Harness 接入与可信度原则
 
 - **零负担 Token 消耗统计**：
-  - 裸跑本地 Agent（Codex / Claude Code 等）时，**不要求 Agent 手填 Token**；执行 `agent-trace sync-usage` 即可自动扫描本地会话日志（JSONL），去重并按时间戳精确归属到各个 Attempt 节点（支持重复执行幂等去重）。
-  - 自有 Harness 可在 LLM API 回调中通过 `agent-trace usage --input ... --output ...` 或 `ingest` 的 `usage` 字段直接写入精确 Token 与费用。
-- **零耦合标准导入**：面对已有实验记录的仓库或 Harness，先按 [现场探测指南](references/workspace-onboarding.md) 观察已有产物，再通过 `agent-trace ingest` 导入 `agent-tracing/ingest@1` JSON/JSONL，或编写项目本地 Python 适配器（`--adapter`）批量接入。[适配器示例](examples/adapters/harness_adapter_example.py)
-- **轻量纠错与可选 Hook 哨兵**：日常 CLI 自动输出去重单行 `[trace-hint]`（`stderr`，不污染 `stdout`/`--json`/退出码）；收尾可运行 `agent-trace check --final` 体检；如需防「长时间调试忘记录」，可热插拔挂载 `agent-trace guard`（参考 [Claude/CAC Hook 模板](examples/hooks/claude_settings_hooks.json)）。
+  - 裸跑本地 Agent（Codex / Claude Code 等）时，**不要求 Agent 手填 Token**；执行 `harness-tracer sync-usage` 即可自动扫描本地会话日志（JSONL），去重并按时间戳精确归属到各个 Attempt 节点（支持重复执行幂等去重）。
+  - 自有 Harness 可在 LLM API 回调中通过 `harness-tracer usage --input ... --output ...` 或 `ingest` 的 `usage` 字段直接写入精确 Token 与费用。
+- **零耦合标准导入**：面对已有实验记录的仓库或 Harness，先按 [现场探测指南](references/workspace-onboarding.md) 观察已有产物，再通过 `harness-tracer ingest` 导入 `agent-tracing/ingest@1` JSON/JSONL，或编写项目本地 Python 适配器（`--adapter`）批量接入。[适配器示例](examples/adapters/harness_adapter_example.py)
+- **轻量纠错与可选 Hook 哨兵**：日常 CLI 自动输出去重单行 `[trace-hint]`（`stderr`，不污染 `stdout`/`--json`/退出码）；收尾可运行 `harness-tracer check --final` 体检；如需防「长时间调试忘记录」，可热插拔挂载 `harness-tracer guard`（参考 [Claude/CAC Hook 模板](examples/hooks/claude_settings_hooks.json)）。
 - **项目级默认配置与叙述语言**：支持在 `.agent-tracing/config.json` 中配置 `default_target`、`default_metric`、`default_metric_json`、`default_metric_regex` 以及 `default_language`（默认 `zh-CN` 简体中文，也支持 `--lang en` 切换英文叙述；原语、边类型与指标键名始终保留英文）。
 - **数据可信与轻量化**：
   - 实线（`code_from` / `absorbed`）清晰标识代码演化主干，虚线（`motivated_by` / `pivoted_from`）标识未复用代码的跨分支参考或失败转向；未解决的精度/编译失败不会被后续测速掩盖为最优方案。

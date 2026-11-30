@@ -1,4 +1,4 @@
-"""Tests for optional `agent-trace guard` drift detection, active-run exclusion, actor isolation, concurrency, and Stop gate."""
+"""Tests for optional `harness-tracer guard` drift detection, active-run exclusion, actor isolation, concurrency, and Stop gate."""
 
 import contextlib
 import io
@@ -8,15 +8,15 @@ import sys
 import threading
 import time
 
-from agent_tracing.cli import main as cli_main
-from agent_tracing.guard import (
+from harness_tracer.cli import main as cli_main
+from harness_tracer.guard import (
     parse_hook_stdin,
     register_active_run,
     run_guard_post_tool,
     run_guard_stop,
     unregister_active_run,
 )
-from agent_tracing.store import TraceStore
+from harness_tracer.store import TraceStore
 
 
 def _run_cli(argv, stdin_text: str = ""):
@@ -67,7 +67,7 @@ def test_guard_ignores_active_long_running_benchmark_and_isolates_actors(tmp_pat
     store.add_attempt("Worker B1", capture_git=False, ts="2026-11-26T10:09:00+00:00", actor="worker-b")
     t_now = 1795687200.0 + 600.0  # 10:10:00Z (main is 10m stale; worker-b is 1m fresh)
 
-    # While `main` has an active `agent-trace run` in flight, guard stays completely silent!
+    # While `main` has an active `harness-tracer run` in flight, guard stays completely silent!
     rid = register_active_run(store, actor="main", cmd_label="make bench", now_epoch=t_now - 60)
     try:
         rc_act, res_act = run_guard_post_tool(store, actor="main", tool="Bash", command="nvidia-smi", now_epoch=t_now)
@@ -90,8 +90,8 @@ def test_guard_stdin_json_ignores_tracing_commands(tmp_path: Path):
     store.init_trace("Stdin Hook", trace_id="sh")
     store.add_attempt("A1", capture_git=False, ts="2026-11-26T10:00:00+00:00")
 
-    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "agent-trace show"}})
-    assert parse_hook_stdin(payload)["command"] == "agent-trace show"
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "harness-tracer show"}})
+    assert parse_hook_stdin(payload)["command"] == "harness-tracer show"
     rc, out, err = _run_cli(
         ["--dir", str(base), "--json", "guard", "--event", "post-tool", "--stdin-json", "--stale-seconds", "1"],
         stdin_text=payload,
@@ -173,7 +173,7 @@ def test_claude_hook_format_outputs_additional_context_on_stdout_and_stop_blocks
     assert err == ""
     hook_out = json.loads(out)
     assert hook_out["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
-    assert "agent-trace guard" in hook_out["hookSpecificOutput"]["additionalContext"]
+    assert "harness-tracer guard" in hook_out["hookSpecificOutput"]["additionalContext"]
 
     # Stop with --block-stop blocks once; partial update (summary only) does NOT re-trigger block!
     rc_s1, _, _ = _run_cli(["--dir", str(base), "guard", "--event", "stop", "--block-stop"])
@@ -192,7 +192,7 @@ def test_claude_hook_format_outputs_additional_context_on_stdout_and_stop_blocks
 
 
 def test_upgrade_copy_sync_preserves_extra_local_files_and_reports_errors(tmp_path: Path):
-    from agent_tracing.cli import _sync_copied_skill_mounts
+    from harness_tracer.cli import _sync_copied_skill_mounts
 
     ws = tmp_path / "ws"
     dst = ws / ".agents" / "skills" / "harness-tracer"

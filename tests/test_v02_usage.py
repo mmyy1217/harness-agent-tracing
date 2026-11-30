@@ -4,13 +4,13 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 
-from agent_tracing.cli import main as cli_main
-from agent_tracing.exporters import format_summary
-from agent_tracing.graph import build_dag
-from agent_tracing.ingest import ingest_payload
-from agent_tracing.renderer import render_html
-from agent_tracing.store import TraceStore
-from agent_tracing.usage import parse_transcript_usage, sync_usage_to_store
+from harness_tracer.cli import main as cli_main
+from harness_tracer.exporters import format_summary
+from harness_tracer.graph import build_dag
+from harness_tracer.ingest import ingest_payload
+from harness_tracer.renderer import render_html
+from harness_tracer.store import TraceStore
+from harness_tracer.usage import parse_transcript_usage, sync_usage_to_store
 
 
 def _ts(base: datetime, sec: float) -> str:

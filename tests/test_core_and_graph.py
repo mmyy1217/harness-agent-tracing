@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 
-from agent_tracing.graph import build_dag
-from agent_tracing.store import TraceStore
+from harness_tracer.graph import build_dag
+from harness_tracer.store import TraceStore
 
 
 def _ts(base: datetime, sec: float) -> str:

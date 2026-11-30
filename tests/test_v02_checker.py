@@ -1,13 +1,13 @@
-"""Tests for `agent-trace check [--final] [--json]` and inline CLI stderr hints."""
+"""Tests for `harness-tracer check [--final] [--json]` and inline CLI stderr hints."""
 
 import contextlib
 import io
 import json
 from pathlib import Path
 
-from agent_tracing.checker import check_trace
-from agent_tracing.cli import main as cli_main
-from agent_tracing.store import TraceStore
+from harness_tracer.checker import check_trace
+from harness_tracer.cli import main as cli_main
+from harness_tracer.store import TraceStore
 
 
 def _run_cli(argv):
@@ -119,7 +119,7 @@ def test_check_final_catches_running_open_phase_and_tracks_custom_render_freshne
     rules = {f["rule"] for f in fin_rep["findings"]}
     assert {"attempt_still_running", "open_phase_unclosed", "render_missing"} <= rules
     render_f = next(f for f in fin_rep["findings"] if f["rule"] == "render_missing")
-    assert render_f["suggested_command"] == "agent-trace render"
+    assert render_f["suggested_command"] == "harness-tracer render"
     assert render_f["fix_template"] is None
 
     # Close phase, update status + metric, and render to a CUSTOM output path (-o).

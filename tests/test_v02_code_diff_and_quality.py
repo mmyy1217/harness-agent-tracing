@@ -5,11 +5,11 @@ import io
 import json
 from pathlib import Path
 
-from agent_tracing.checker import check_trace
-from agent_tracing.cli import main as cli_main
-from agent_tracing.graph import build_dag
-from agent_tracing.renderer import render_html
-from agent_tracing.store import TraceStore
+from harness_tracer.checker import check_trace
+from harness_tracer.cli import main as cli_main
+from harness_tracer.graph import build_dag
+from harness_tracer.renderer import render_html
+from harness_tracer.store import TraceStore
 
 
 def _run_cli(argv):

@@ -9,12 +9,12 @@ import subprocess
 import sys
 from unittest import mock
 
-import agent_tracing
-from agent_tracing.cli import main as cli_main
-from agent_tracing.graph import build_dag
-from agent_tracing.ingest import ingest_payload
-from agent_tracing.runner import infer_phase_and_primitive
-from agent_tracing.store import TraceStore
+import harness_tracer
+from harness_tracer.cli import main as cli_main
+from harness_tracer.graph import build_dag
+from harness_tracer.ingest import ingest_payload
+from harness_tracer.runner import infer_phase_and_primitive
+from harness_tracer.store import TraceStore
 
 
 def _capture_cli(argv):
@@ -253,7 +253,7 @@ def test_config_defaults_and_smart_run_inference(tmp_path: Path):
 
 
 def test_version_doctor_repair_upgrade_and_render_all(tmp_path: Path):
-    assert agent_tracing.__version__ == "0.2.0"
+    assert harness_tracer.__version__ == "0.2.0"
 
     # --version / -V exits 0 and prints 0.2.0
     for flag in ("--version", "-V"):
@@ -329,7 +329,7 @@ def test_version_doctor_repair_upgrade_and_render_all(tmp_path: Path):
 
     # upgrade (mock subprocess.run to avoid network/git mutation in worktree)
     fake_proc = subprocess.CompletedProcess(["git", "pull", "--ff-only"], 0, "Already up to date.\n", "")
-    with mock.patch("agent_tracing.cli.subprocess.run", return_value=fake_proc) as mocked_run:
+    with mock.patch("harness_tracer.cli.subprocess.run", return_value=fake_proc) as mocked_run:
         rc, out, _ = _capture_cli(["upgrade", "--json"])
         assert rc == 0
         up = json.loads(out)
@@ -380,7 +380,7 @@ def test_batch_locked_ingest_and_windows_fcntl_fallback(tmp_path: Path):
             load_calls.append(self_path)
         return real_open(self_path, *args, **kwargs)
 
-    with mock.patch("agent_tracing.store.os.fsync", side_effect=counting_fsync):
+    with mock.patch("harness_tracer.store.os.fsync", side_effect=counting_fsync):
         with mock.patch.object(Path, "open", tracking_open):
             counts = ingest_payload(store, payload)
 
@@ -396,7 +396,7 @@ def test_batch_locked_ingest_and_windows_fcntl_fallback(tmp_path: Path):
     assert store.get_current_attempt() == "A2"
 
     # Windows-safe fcntl=None fallback must work seamlessly
-    with mock.patch("agent_tracing.store.fcntl", None):
+    with mock.patch("harness_tracer.store.fcntl", None):
         ev = store.add_action("write_kernel", "No-fcntl action", attempt_id="A2")
         assert ev["title"] == "No-fcntl action"
         assert len(store.load_events()) > 0

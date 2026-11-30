@@ -19,10 +19,11 @@ classifiers = [
 Repository = "https://github.com/mmyy1217/harness-tracer"
 
 [project.scripts]
-agent-trace = "agent_tracing.cli:main"
+harness-tracer = "harness_tracer.cli:main"
+agent-trace = "harness_tracer.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["agent_tracing*"]
+include = ["harness_tracer*", "agent_tracing*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

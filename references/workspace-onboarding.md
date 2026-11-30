@@ -13,9 +13,9 @@ Check:
 
 | Situation | Recommended Strategy |
 | --- | --- |
-| Bare repo (no harness) | Use `agent-trace attempt` + `agent-trace run --phase ... -- <cmd>` + `phase start` |
-| Repo with existing benchmark JSON output | Wrap benchmark with `agent-trace run --metric-json results.json -- <cmd>` |
-| Existing Harness with its own run ledger | Write a small project-local Python adapter defining `collect(source_path) -> dict` (`agent-tracing/ingest@1`) and run `agent-trace ingest --adapter adapter.py <dir>` |
+| Bare repo (no harness) | Use `harness-tracer attempt` + `harness-tracer run --phase ... -- <cmd>` + `phase start` |
+| Repo with existing benchmark JSON output | Wrap benchmark with `harness-tracer run --metric-json results.json -- <cmd>` |
+| Existing Harness with its own run ledger | Write a small project-local Python adapter defining `collect(source_path) -> dict` (`agent-tracing/ingest@1`) and run `harness-tracer ingest --adapter adapter.py <dir>` |
 
 See `examples/adapters/harness_adapter_example.py` for a complete ~60-line reference adapter.
 
