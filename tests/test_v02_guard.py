@@ -195,7 +195,7 @@ def test_upgrade_copy_sync_preserves_extra_local_files_and_reports_errors(tmp_pa
     from agent_tracing.cli import _sync_copied_skill_mounts
 
     ws = tmp_path / "ws"
-    dst = ws / ".agents" / "skills" / "agent-tracing"
+    dst = ws / ".agents" / "skills" / "harness-tracer"
     (dst / "references").mkdir(parents=True)
     (dst / "SKILL.md").write_text("old skill", encoding="utf-8")
     local_note = dst / "references" / "my-notes.md"

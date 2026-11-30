@@ -96,13 +96,13 @@ def _resolve_attempt_id(
 def _check_skill_mount(workspace_root: Path) -> Dict[str, Any]:
     home = Path.home()
     candidates = [
-        ("workspace", workspace_root / ".agents" / "skills" / "agent-tracing"),
-        ("workspace", workspace_root / ".claude" / "skills" / "agent-tracing"),
-        ("workspace", workspace_root / ".cac" / "skills" / "agent-tracing"),
-        ("global", home / ".gemini" / "config" / "skills" / "agent-tracing"),
-        ("global", home / ".codex" / "skills" / "agent-tracing"),
-        ("global", home / ".claude" / "skills" / "agent-tracing"),
-        ("global", home / ".cac" / "skills" / "agent-tracing"),
+        ("workspace", workspace_root / ".agents" / "skills" / "harness-tracer"),
+        ("workspace", workspace_root / ".claude" / "skills" / "harness-tracer"),
+        ("workspace", workspace_root / ".cac" / "skills" / "harness-tracer"),
+        ("global", home / ".gemini" / "config" / "skills" / "harness-tracer"),
+        ("global", home / ".codex" / "skills" / "harness-tracer"),
+        ("global", home / ".claude" / "skills" / "harness-tracer"),
+        ("global", home / ".cac" / "skills" / "harness-tracer"),
     ]
     mounts: List[Dict[str, Any]] = []
     found_valid = False

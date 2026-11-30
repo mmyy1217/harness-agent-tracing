@@ -1,6 +1,6 @@
 <h1 align="center">harness-tracer</h1>
 
-源码仓库与 Python 发行包名为 [harness-tracer](https://github.com/mmyy1217/harness-tracer)。命令行入口为 `agent-trace`，Python 模块为 `agent_tracing`，Skill 名为 `agent-tracing`。
+源码仓库与 Python 发行包名为 [harness-tracer](https://github.com/mmyy1217/harness-tracer)。命令行入口为 `agent-trace`，Python 模块为 `agent_tracing`，Skill 名为 `harness-tracer`。
 
 <p align="center"><strong>KernelAgent DAG White-Box Tracing, Swimlane Timeline &amp; Phase Profiling</strong></p>
 <p align="center">面向任意算子优化 Agent 的轻量、可插拔白盒链路工具 · Ascend / TileLang / CUDA / Triton 通用 · 纯 Python 3.9+ 标准库零依赖</p>
@@ -24,13 +24,13 @@
 在你的算子仓库中打开任意 AI Coding Agent（Antigravity / Codex / Claude Code 等），直接发送下面一句话即可自动完成 Skill 挂载与 `agent-trace` CLI 安装：
 
 ```text
-请读取 https://raw.githubusercontent.com/mmyy1217/harness-tracer/main/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
+请读取 https://raw.githubusercontent.com/mmyy1217/harness-tracer/main/INSTALL.md 并按里面的步骤帮我安装 harness-tracer。
 ```
 
 如果你已经将本仓库克隆到了本地，也可以直接发本地路径：
 
 ```text
-请读取 /path/to/harness-tracer/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
+请读取 /path/to/harness-tracer/INSTALL.md 并按里面的步骤帮我安装 harness-tracer。
 ```
 
 #### 方式 B：手动安装 CLI
@@ -49,7 +49,7 @@ agent-trace doctor   # 验证 CLI 与 Skill 挂载状态
 安装完成后，在你的算子仓库（CUDA / Ascend / Triton / TileLang 均可）中打开 Agent，**直接复制下面的通用指令并替换 `<你的算子/目标>`** 即可开始：
 
 ```text
-请使用 agent-tracing 全程追踪本次优化过程：优化当前仓库中的 <你的算子或核函数>，在保证精度验证通过的前提下尽可能提升性能，结合性能分析做多轮迭代，最后执行 sync-usage 并渲染出离线 DAG 页面。
+请使用 harness-tracer 全程追踪本次优化过程：优化当前仓库中的 <你的算子或核函数>，在保证精度验证通过的前提下尽可能提升性能，结合性能分析做多轮迭代，最后执行 sync-usage 并渲染出离线 DAG 页面。
 ```
 
 > 默认以**简体中文**记录节点标题、假设与结论（原语、连边与指标键名保持英文）；如需纯英文叙述，在指令末尾补充「使用 `--lang en` 记录」即可。

@@ -1,18 +1,18 @@
 ---
-name: agent-tracing
+name: harness-tracer
 description: Lightweight, pluggable DAG tracing and phase profiling for any KernelAgent (bare Codex/Claude/AGY or any harness; CUDA/Triton/TileLang/Ascend). Use when optimizing a kernel to record attempts, causal pivots, primitive actions, and phase timings into an interactive white-box DAG.
 ---
 
-# Agent Tracing Skill
+# Harness Tracer Skill
 
 Record **what you tried, what evidence motivated it, what happened, which outcomes triggered subsequent attempts, and where time was spent** — without pre-planning the graph or filling heavy forms.
 
-## Interactive Shortcuts (`/agent-tracing <subcommand>`)
+## Interactive Shortcuts (`/harness-tracer <subcommand>`)
 
 If the user invokes this skill with one of these short arguments, handle it directly and stop:
-- **`help`** (`/agent-tracing help`): Reply with a concise Chinese usage guide (how to start an optimization trace, core commands `init / attempt / run / update / sync-usage / render / check --final / serve`, optional `guard` hook, and `/agent-tracing update`). Do **not** modify any files.
-- **`update` / `upgrade`** (`/agent-tracing update`): Run `agent-trace upgrade` (pulls latest repo and automatically re-syncs any copy-mounted `SKILL.md` & `references/`) followed by `agent-trace doctor`, then report the new commit/version and skill mount status.
-- **`status` / `show`** (`/agent-tracing status`): Run `agent-trace show` and `agent-trace check` to summarize current trace progress and any warnings.
+- **`help`** (`/harness-tracer help`): Reply with a concise Chinese usage guide (how to start an optimization trace, core commands `init / attempt / run / update / sync-usage / render / check --final / serve`, optional `guard` hook, and `/harness-tracer update`). Do **not** modify any files.
+- **`update` / `upgrade`** (`/harness-tracer update`): Run `agent-trace upgrade` (pulls latest repo and automatically re-syncs any copy-mounted `SKILL.md` & `references/`) followed by `agent-trace doctor`, then report the new commit/version and skill mount status.
+- **`status` / `show`** (`/harness-tracer status`): Run `agent-trace show` and `agent-trace check` to summarize current trace progress and any warnings.
 
 ## Core Principles
 
@@ -118,7 +118,7 @@ agent-trace show              # terminal summary + phase profiling
 agent-trace check --final     # verify primary metrics, closed phases, and fresh render before handoff
 agent-trace serve             # optional live preview at http://127.0.0.1:8765/
 agent-trace doctor [--repair] # verify skill mount, CLI version, and events.jsonl health
-agent-trace upgrade           # fast-forward pull the agent-tracing repo
+agent-trace upgrade           # fast-forward pull the harness-tracer repo
 ```
 
 ## References

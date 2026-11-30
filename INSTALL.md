@@ -1,6 +1,6 @@
-# Installing `agent-tracing` (Agent Self-Install Guide)
+# Installing `harness-tracer` (Agent Self-Install Guide)
 
-This document is designed to be read and executed directly by an AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.). Follow the steps below to install the `agent-tracing` skill and `agent-trace` CLI.
+This document is designed to be read and executed directly by an AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.). Follow the steps below to install the `harness-tracer` skill and `agent-trace` CLI.
 
 ## 1. Locate the Repository
 
@@ -9,7 +9,7 @@ Determine `REPO_DIR` (the local directory containing this `INSTALL.md`, `SKILL.m
 - If the user gave you a **local path** (e.g. `/path/to/harness-tracer`), use that absolute path as `REPO_DIR`.
 - If the user gave you a **remote Git URL**, clone it to `~/.local/share/harness-tracer` (or pull if it already exists) and set `REPO_DIR` to that path.
 
-For an existing checkout, keep its directory and mounted skill links. Update its remote with `git -C "$REPO_DIR" remote set-url origin https://github.com/mmyy1217/harness-tracer.git`. If migrating the old pip distribution, uninstall `agent-tracing` in that same Python environment before installing `harness-tracer` so both distributions do not own the same CLI.
+For an existing checkout, keep its directory and rename existing skill mounts from `agent-tracing` to `harness-tracer`. Update its remote with `git -C "$REPO_DIR" remote set-url origin https://github.com/mmyy1217/harness-tracer.git`. If migrating the old pip distribution, uninstall `agent-tracing` in that same Python environment before installing `harness-tracer` so both distributions do not own the same CLI.
 
 ## 2. Mount the Skill
 
@@ -22,38 +22,38 @@ Default to **workspace-scoped** installation inside the current project unless t
 - **Antigravity / Codex / generic agents**:
   ```bash
   mkdir -p .agents/skills
-  ln -sfn "$REPO_DIR" .agents/skills/agent-tracing
+  ln -sfn "$REPO_DIR" .agents/skills/harness-tracer
   ```
 - **Claude Code / CAC**:
   ```bash
   mkdir -p .claude/skills
-  ln -sfn "$REPO_DIR" .claude/skills/agent-tracing
+  ln -sfn "$REPO_DIR" .claude/skills/harness-tracer
   ```
-  *(If the client uses `.cac/`, also mount `.cac/skills/agent-tracing`.)*
+  *(If the client uses `.cac/`, also mount `.cac/skills/harness-tracer`.)*
 
-*(If unsure which runtime the user is using, create `.agents/skills/agent-tracing`; add `.claude/skills/agent-tracing` as well if `.claude/` exists or you are Claude Code.)*
+*(If unsure which runtime the user is using, create `.agents/skills/harness-tracer`; add `.claude/skills/harness-tracer` as well if `.claude/` exists or you are Claude Code.)*
 
 ### Global / User-scoped (when requested)
 
 - **Antigravity**:
   ```bash
   mkdir -p ~/.gemini/config/skills
-  ln -sfn "$REPO_DIR" ~/.gemini/config/skills/agent-tracing
+  ln -sfn "$REPO_DIR" ~/.gemini/config/skills/harness-tracer
   ```
 - **Codex**:
   ```bash
   mkdir -p ~/.codex/skills
-  ln -sfn "$REPO_DIR" ~/.codex/skills/agent-tracing
+  ln -sfn "$REPO_DIR" ~/.codex/skills/harness-tracer
   ```
 - **Claude Code**:
   ```bash
   mkdir -p ~/.claude/skills
-  ln -sfn "$REPO_DIR" ~/.claude/skills/agent-tracing
+  ln -sfn "$REPO_DIR" ~/.claude/skills/harness-tracer
   ```
 
 ## 3. Install the `agent-trace` CLI
 
-`agent-tracing` uses **Python 3.9+ standard library only** (zero runtime dependencies).
+`harness-tracer` uses **Python 3.9+ standard library only** (zero runtime dependencies).
 
 Try installing the `agent-trace` console script in editable mode:
 
@@ -92,7 +92,7 @@ Run both checks:
 
 1. Verify the skill files are mounted and readable:
    ```bash
-   ls -l .agents/skills/agent-tracing/SKILL.md .agents/skills/agent-tracing/references/
+   ls -l .agents/skills/harness-tracer/SKILL.md .agents/skills/harness-tracer/references/
    ```
    *(adjust path if installed globally or under `.claude/skills/`)*
 
@@ -107,11 +107,11 @@ Run both checks:
 
 - **Linux / macOS / WSL**: Full native support (symlinks, `fcntl` file locking, and `agent-trace run -- <cmd>`).
 - **Windows (PowerShell / CMD)**:
-  - **Skill mount**: If symlinks require admin privileges, copy `SKILL.md` and `references/` into `.agents/skills/agent-tracing/` (or `.claude/skills/agent-tracing/`).
+  - **Skill mount**: If symlinks require admin privileges, copy `SKILL.md` and `references/` into `.agents/skills/harness-tracer/` (or `.claude/skills/harness-tracer/`).
   - **CLI install**: Use `py -3 -m pip install --user --no-build-isolation -e "$REPO_DIR"` (or `python -m pip ...`). If `agent-trace` is not on `PATH`, invoke via `python -m agent_tracing`.
   - **Running shell built-ins**: `agent-trace run -- <exe>` works directly for executables (`python`, `ssh`, `nvcc`, `cmake`); wrap shell built-ins with `cmd /c ...` or `powershell -Command ...`.
   - **Concurrency**: Single-agent sequential runs work out of the box (`fcntl` falls back cleanly on Windows).
-- **Local Agent + Remote Build/Eval Server**: Install `agent-tracing` **only on the local machine where the agent runs** (no server-side install needed). Wrap remote invocations with `agent-trace run --phase <phase> -- ssh <host> "<cmd>"`, and record large remote profiler files by remote path via `agent-trace evidence --source`.
+- **Local Agent + Remote Build/Eval Server**: Install `harness-tracer` **only on the local machine where the agent runs** (no server-side install needed). Wrap remote invocations with `agent-trace run --phase <phase> -- ssh <host> "<cmd>"`, and record large remote profiler files by remote path via `agent-trace evidence --source`.
 
 ## 6. Upgrading
 
@@ -121,11 +121,11 @@ To pull the latest changes from the installed git checkout (and automatically re
 agent-trace upgrade
 ```
 
-Inside your agent chat, you can also run **`/agent-tracing update`** to upgrade and verify with `doctor`, or **`/agent-tracing help`** to display a quick usage guide.
+Inside your agent chat, you can also run **`/harness-tracer update`** to upgrade and verify with `doctor`, or **`/harness-tracer help`** to display a quick usage guide.
 
 ## 7. Report to the User
 
 Confirm:
 - Where the skill was mounted (`workspace` or `global` path)
 - How `agent-trace` is invoked (verified `--help` output)
-- That they can now directly ask you to optimize a kernel with `agent-tracing` enabled (note: some agent clients discover newly added skills on the next session/restart, or you can read `SKILL.md` directly in the current session).
+- That they can now directly ask you to optimize a kernel with `harness-tracer` enabled (note: some agent clients discover newly added skills on the next session/restart, or you can read `SKILL.md` directly in the current session).

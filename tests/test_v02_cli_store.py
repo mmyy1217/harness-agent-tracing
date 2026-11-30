@@ -272,7 +272,7 @@ def test_version_doctor_repair_upgrade_and_render_all(tmp_path: Path):
     (skill_src / "SKILL.md").write_text("# skill\n", encoding="utf-8")
     mount_dir = tmp_path / ".agents" / "skills"
     mount_dir.mkdir(parents=True)
-    (mount_dir / "agent-tracing").symlink_to(skill_src)
+    (mount_dir / "harness-tracer").symlink_to(skill_src)
 
     base_dir = tmp_path / ".agent-tracing"
     orig_cwd = os.getcwd()
