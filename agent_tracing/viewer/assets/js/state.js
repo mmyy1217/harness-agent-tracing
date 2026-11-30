@@ -243,7 +243,7 @@ function timingStatusLabel(st) {
 function harnessTimelineData() {
   const oh = (typeof ohData === 'function') ? ohData() : (DAG && DAG.operator_harness);
   const tl = oh && oh.execution_timeline;
-  if (tl && tl.schema === 'agent-tracing/harness-timeline@1' && Array.isArray(tl.runs) && tl.runs.length > 0) {
+  if (tl && tl.schema === 'agent-tracing/harness-timeline@1' && Array.isArray(tl.runs) && (tl.runs.length > 0 || tl.session_evidence?.spans?.length)) {
     return tl;
   }
   return null;

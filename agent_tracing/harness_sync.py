@@ -2056,6 +2056,12 @@ def _sync_harness_project_locked(
         verified_observations=verified_observations,
         checked_at=sync_checked_at,
     )
+    session_evidence = resolved_project_dir / "tracing/pi-session-timeline.json"
+    if session_evidence.is_file() and not session_evidence.is_symlink():
+        recovered = json.loads(_safe_local_path(workspace_root, resolved_project_dir,
+                               str(session_evidence.relative_to(workspace_root))).read_bytes())
+        if recovered.get("project_id") == project_id and isinstance(recovered.get("spans"), list):
+            execution_timeline["session_evidence"] = recovered
     if obs_warnings or tl_warnings:
         knowledge_warnings.extend(obs_warnings)
         knowledge_warnings.extend(tl_warnings)

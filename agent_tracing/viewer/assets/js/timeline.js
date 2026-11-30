@@ -951,13 +951,32 @@ function renderHarnessTimeline(el, tl, opts) {
     },
   }));
 
+  const recovered = tl.session_evidence;
+  const sessionGroups = new Map();
+  for (const sp of recovered?.spans || []) {
+    if (!Number.isFinite(sp.startMs) || !Number.isFinite(sp.endMs) || sp.endMs < sp.startMs) continue;
+    if (!sessionGroups.has(sp.group)) sessionGroups.set(sp.group, []);
+    sessionGroups.get(sp.group).push(sp);
+    allSpans.push({...sp, sweepLabel: sp.group + ' · ' + sp.label});
+  }
+  for (const [group, spans] of sessionGroups) {
+    renderableRows.push({renderRow(ctx, grid, width) {
+      const bars = spans.map(sp => {
+        const x = ctx.timeToX(sp.startMs);
+        const title = sp.label+' · '+sp.status+' · '+fmtClock(sp.startMs)+'–'+fmtClock(sp.endMs)+' · 会话行 '+sp.line+'–'+sp.resultLine;
+        return '<div class="tl-bar" title="'+esc(title)+'" style="left:'+x+'px;width:'+Math.max(2,ctx.timeToX(sp.endMs)-x)+'px;background:'+ (sp.status==='中止'?'#b76464':'#487e89')+'"><span class="tl-bar-text">'+esc(sp.label)+'</span></div>';
+      }).join('');
+      return '<div class="tl-row"><div class="tl-session-cell">'+esc(group)+'<small> · pi 会话</small></div><div class="tl-lane" style="width:'+width+'px">'+grid+bars+'</div></div>';
+    }});
+  }
+  if (sessionGroups.size) legendItems.push('<span title="'+esc(recovered.source)+'">pi 会话恢复 · 工具调用墙钟时间 · 红色为中止</span>');
   renderTimelineEngine(el, opts, {
     allSpans,
     rows: renderableRows,
     legendItems,
-    cornerLabel: `任务（${runs.length}）`,
+    cornerLabel: sessionGroups.size ? "任务 / 会话活动" : `任务（${runs.length}）`,
     wallClock: true,
-    rightMetaHtml: covPill,
+    rightMetaHtml: !runs.length && sessionGroups.size ? esc(recovered.spans.length + " 次工具调用") : covPill,
     allowUntimedRows: true,
     bottomHtml: renderHarnessTimingSectionHtml(tl),
     emptyHtml: '<div class="empty-state">暂无可绘制的 Run 时间线记录。</div>',
