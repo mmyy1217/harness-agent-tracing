@@ -2056,6 +2056,14 @@ def _sync_harness_project_locked(
         verified_observations=verified_observations,
         checked_at=sync_checked_at,
     )
+    audit_path = resolved_project_dir / "search/timeline-check.json"
+    if audit_path.is_file():
+        audit = json.loads(_safe_local_path(workspace_root, resolved_project_dir,
+                           str(audit_path.relative_to(workspace_root))).read_bytes())
+        if isinstance(audit, dict) and audit.get("project_id") == project_id:
+            missing = audit.get("missing_timeline_runs")
+            if isinstance(missing, list) and all(isinstance(run, str) for run in missing):
+                execution_timeline["missing_timeline_runs"] = missing
     session_evidence = resolved_project_dir / "tracing/pi-session-timeline.json"
     if session_evidence.is_file() and not session_evidence.is_symlink():
         recovered = json.loads(_safe_local_path(workspace_root, resolved_project_dir,

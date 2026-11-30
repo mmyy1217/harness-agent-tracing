@@ -992,6 +992,13 @@ function renderTimeline(opts) {
   const harnessTl = harnessTimelineData();
   if (harnessTl) {
     renderHarnessTimeline(el, harnessTl, opts);
+    const missing = harnessTl.missing_timeline_runs || [];
+    if (missing.length) {
+      const notice = document.createElement('div');
+      notice.className = 'tl-toolbar';
+      notice.textContent = missing.length + ' 个阶段有结果报告，缺少正式运行记录：' + missing.join('、');
+      el.prepend(notice);
+    }
     return;
   }
 
