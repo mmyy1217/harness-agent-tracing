@@ -1,4 +1,6 @@
-<h1 align="center">harness-agent-tracing</h1>
+<h1 align="center">harness-tracer</h1>
+
+源码仓库与 Python 发行包名为 [harness-tracer](https://github.com/mmyy1217/harness-tracer)。命令行入口为 `agent-trace`，Python 模块为 `agent_tracing`，Skill 名为 `agent-tracing`。
 
 <p align="center"><strong>KernelAgent DAG White-Box Tracing, Swimlane Timeline &amp; Phase Profiling</strong></p>
 <p align="center">面向任意算子优化 Agent 的轻量、可插拔白盒链路工具 · Ascend / TileLang / CUDA / Triton 通用 · 纯 Python 3.9+ 标准库零依赖</p>
@@ -9,7 +11,7 @@
 </p>
 <p align="center"><sub>真实 RTX 4080 Laptop (sm_89) CUDA RMSNorm 优化轨迹：从 Baseline (85.5 GB/s) 分叉探索向量化分支（A3→A5 退化）后转向回退至标量主干（A6 ★ 396.5 GB/s，提速 4.6x），左侧为对称树状 DAG 与电路图正交走线，右侧为可拖动宽度的白盒细节抽屉。</sub></p>
 
-`harness-agent-tracing` 帮助算子开发者和审阅者回答五个核心问题：**一次算子优化中，Agent 尝试了什么？依据是什么？结果如何？哪些结果促成了后续分叉或转向？时间花在了哪个阶段？** 无论是裸 Codex / Claude Code / Antigravity，还是接入自有算子开发 Harness，都可即插即用。
+`harness-tracer` 帮助算子开发者和审阅者回答五个核心问题：**一次算子优化中，Agent 尝试了什么？依据是什么？结果如何？哪些结果促成了后续分叉或转向？时间花在了哪个阶段？** 无论是裸 Codex / Claude Code / Antigravity，还是接入自有算子开发 Harness，都可即插即用。
 
 ---
 
@@ -22,13 +24,13 @@
 在你的算子仓库中打开任意 AI Coding Agent（Antigravity / Codex / Claude Code 等），直接发送下面一句话即可自动完成 Skill 挂载与 `agent-trace` CLI 安装：
 
 ```text
-请读取 https://raw.githubusercontent.com/mmyy1217/harness-agent-tracing/main/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
+请读取 https://raw.githubusercontent.com/mmyy1217/harness-tracer/main/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
 ```
 
 如果你已经将本仓库克隆到了本地，也可以直接发本地路径：
 
 ```text
-请读取 /path/to/harness-agent-tracing/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
+请读取 /path/to/harness-tracer/INSTALL.md 并按里面的步骤帮我安装 agent-tracing。
 ```
 
 #### 方式 B：手动安装 CLI
@@ -36,8 +38,8 @@
 工具仅依赖 **Python 3.9+ 标准库**，无需安装任何第三方包：
 
 ```bash
-git clone https://github.com/mmyy1217/harness-agent-tracing.git
-pip install -e ./harness-agent-tracing
+git clone https://github.com/mmyy1217/harness-tracer.git
+pip install -e ./harness-tracer
 agent-trace --version
 agent-trace doctor   # 验证 CLI 与 Skill 挂载状态
 ```

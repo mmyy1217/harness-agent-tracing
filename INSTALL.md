@@ -6,8 +6,10 @@ This document is designed to be read and executed directly by an AI coding agent
 
 Determine `REPO_DIR` (the local directory containing this `INSTALL.md`, `SKILL.md`, `pyproject.toml`, and `agent_tracing/`):
 
-- If the user gave you a **local path** (e.g. `/path/to/harness-agent-tracing`), use that absolute path as `REPO_DIR`.
-- If the user gave you a **remote Git URL**, clone it to `~/.local/share/harness-agent-tracing` (or pull if it already exists) and set `REPO_DIR` to that path.
+- If the user gave you a **local path** (e.g. `/path/to/harness-tracer`), use that absolute path as `REPO_DIR`.
+- If the user gave you a **remote Git URL**, clone it to `~/.local/share/harness-tracer` (or pull if it already exists) and set `REPO_DIR` to that path.
+
+For an existing checkout, keep its directory and mounted skill links. Update its remote with `git -C "$REPO_DIR" remote set-url origin https://github.com/mmyy1217/harness-tracer.git`. If migrating the old pip distribution, uninstall `agent-tracing` in that same Python environment before installing `harness-tracer` so both distributions do not own the same CLI.
 
 ## 2. Mount the Skill
 
@@ -79,7 +81,7 @@ Save the following as `agent-trace.cmd` in a directory on your user PATH. Replac
 ```bat
 @echo off
 setlocal
-set "PYTHONPATH=C:\src\harness-agent-tracing;%PYTHONPATH%"
+set "PYTHONPATH=C:\src\harness-tracer;%PYTHONPATH%"
 py -3 -m agent_tracing %*
 exit /b %ERRORLEVEL%
 ```
