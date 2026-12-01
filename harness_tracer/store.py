@@ -42,6 +42,10 @@ REQUIRED_FIELDS_BY_EVENT_TYPE: Dict[str, Tuple[str, ...]] = {
 }
 
 
+VALID_EVIDENCE_QUALITIES: Tuple[str, ...] = ("exclusive", "diagnostic", "insufficient", "blocked")
+VALID_ITEM_ROLES: Tuple[str, ...] = ("primary", "reference", "control")
+
+
 def validate_event(parsed: Dict[str, Any]) -> None:
     if not isinstance(parsed, dict):
         raise ValueError("JSON line must be an object")
@@ -66,6 +70,22 @@ def validate_event(parsed: Dict[str, Any]) -> None:
         raise ValueError("field 'tags' must be a list")
     if "git" in parsed and parsed["git"] is not None and not isinstance(parsed["git"], dict):
         raise ValueError("field 'git' must be an object")
+    if "evidence_quality" in parsed and parsed["evidence_quality"] is not None:
+        eq = parsed["evidence_quality"]
+        if not isinstance(eq, str) or eq not in VALID_EVIDENCE_QUALITIES:
+            raise ValueError(
+                f"field 'evidence_quality' must be one of {list(VALID_EVIDENCE_QUALITIES)}"
+            )
+    if "role" in parsed and parsed["role"] is not None:
+        role = parsed["role"]
+        if not isinstance(role, str) or role not in VALID_ITEM_ROLES:
+            raise ValueError(
+                f"field 'role' must be one of {list(VALID_ITEM_ROLES)}"
+            )
+    if "case" in parsed and parsed["case"] is not None:
+        case_val = parsed["case"]
+        if not isinstance(case_val, str) or not case_val.strip():
+            raise ValueError("field 'case' must be a non-empty string")
     duration = parsed.get("duration_s")
     if duration is not None and (
         isinstance(duration, bool) or not isinstance(duration, (float, int))
@@ -80,7 +100,8 @@ def utc_now() -> str:
 
 def slugify(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "-", value.strip()).strip("-._")
-    return cleaned[:80] or f"trace-{uuid.uuid4().hex[:8]}"
+    cleaned = cleaned[:80].rstrip("-._")
+    return cleaned or f"trace-{uuid.uuid4().hex[:8]}"
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -221,6 +242,10 @@ class TraceStore:
         self._batch_events: Optional[List[Dict[str, Any]]] = None
         self._batch_lines: List[str] = []
         self._batch_current_attempts: Optional[Dict[str, Optional[str]]] = None
+        self._batch_event_index: Optional[Dict[str, Dict[str, Any]]] = None
+        self._batch_max_seq: int = 0
+        self._batch_id_sets: Optional[Dict[str, Set[str]]] = None
+        self._batch_id_cursors: Optional[Dict[Tuple[str, str], int]] = None
 
     def _in_own_batch(self) -> bool:
         return self._batch_depth > 0 and self._batch_owner_tid == threading.get_ident()
@@ -397,6 +422,21 @@ class TraceStore:
                 self._batch_events = self._load_events_unlocked()
                 self._batch_lines = []
                 self._batch_current_attempts = None
+                self._batch_event_index = {
+                    e["event_id"]: e
+                    for e in self._batch_events
+                    if isinstance(e.get("event_id"), str) and e.get("event_id")
+                }
+                self._batch_max_seq = max(
+                    (
+                        e["seq"]
+                        for e in self._batch_events
+                        if isinstance(e.get("seq"), int) and not isinstance(e.get("seq"), bool)
+                    ),
+                    default=0,
+                )
+                self._batch_id_sets = {}
+                self._batch_id_cursors = {}
                 self._batch_depth = 1
                 try:
                     yield self
@@ -414,6 +454,10 @@ class TraceStore:
                     self._batch_events = None
                     self._batch_lines = []
                     self._batch_current_attempts = None
+                    self._batch_event_index = None
+                    self._batch_max_seq = 0
+                    self._batch_id_sets = None
+                    self._batch_id_cursors = None
 
     def list_traces(self) -> List[Dict[str, Any]]:
         if not self.traces_root.exists():
@@ -480,6 +524,7 @@ class TraceStore:
                             self.trace_dir / "hint_state.json",
                             self.trace_dir / "guard_state.json",
                             self.trace_dir / "active_runs.json",
+                            self.trace_dir / "harness_sync_state.json",
                         ):
                             if aux.exists():
                                 aux.unlink()
@@ -514,6 +559,21 @@ class TraceStore:
             return self._load_events_unlocked()
 
     def _next_id(self, prefix: str, events: List[Dict[str, Any]], key: str) -> str:
+        if (
+            self._in_own_batch()
+            and self._batch_id_sets is not None
+            and self._batch_id_cursors is not None
+            and events is self._batch_events
+        ):
+            existing = self._batch_id_sets.get(key)
+            if existing is None:
+                existing = {str(e[key]) for e in events if e.get(key)}
+                self._batch_id_sets[key] = existing
+            idx = self._batch_id_cursors.get((prefix, key), 1)
+            while f"{prefix}{idx}" in existing:
+                idx += 1
+            self._batch_id_cursors[(prefix, key)] = idx
+            return f"{prefix}{idx}"
         existing = {e.get(key) for e in events if e.get(key)}
         idx = 1
         while f"{prefix}{idx}" in existing:
@@ -527,9 +587,13 @@ class TraceStore:
         actor: Optional[str] = None,
         ts: Optional[str] = None,
         event_id: Optional[str] = None,
+        *,
+        ts_unknown: bool = False,
     ) -> Dict[str, Any]:
         with self._lock():
-            ev, _ = self._append_event_unlocked(event_type, payload, actor=actor, ts=ts, event_id=event_id)
+            ev, _ = self._append_event_unlocked(
+                event_type, payload, actor=actor, ts=ts, event_id=event_id, ts_unknown=ts_unknown
+            )
             return ev
 
     def _append_event_unlocked(
@@ -540,18 +604,33 @@ class TraceStore:
         ts: Optional[str] = None,
         event_id: Optional[str] = None,
         events: Optional[List[Dict[str, Any]]] = None,
+        *,
+        ts_unknown: bool = False,
     ) -> Tuple[Dict[str, Any], bool]:
         if not self.meta_path.exists():
             raise FileNotFoundError(f"Trace '{self.trace_id}' is not initialized. Run `harness-tracer init` first.")
         loaded = events if events is not None else self._load_events_unlocked()
+        use_batch_index = (
+            self._in_own_batch()
+            and self._batch_event_index is not None
+            and loaded is self._batch_events
+        )
         if event_id:
-            for existing in loaded:
-                if existing.get("event_id") == event_id:
-                    return existing, False
-        seq = max(
-            (e["seq"] for e in loaded if isinstance(e.get("seq"), int) and not isinstance(e.get("seq"), bool)),
-            default=0,
-        ) + 1
+            if use_batch_index:
+                existing_ev = self._batch_event_index.get(event_id)
+                if existing_ev is not None:
+                    return existing_ev, False
+            else:
+                for existing in loaded:
+                    if existing.get("event_id") == event_id:
+                        return existing, False
+        if use_batch_index:
+            seq = self._batch_max_seq + 1
+        else:
+            seq = max(
+                (e["seq"] for e in loaded if isinstance(e.get("seq"), int) and not isinstance(e.get("seq"), bool)),
+                default=0,
+            ) + 1
         event: Dict[str, Any] = {
             "seq": seq,
             "event_id": event_id or f"ev-{seq:05d}-{uuid.uuid4().hex[:6]}",
@@ -559,6 +638,8 @@ class TraceStore:
             "type": event_type,
             "actor": actor or os.environ.get("AGENT_TRACING_ACTOR") or "main",
         }
+        if ts_unknown:
+            event["ts_unknown"] = True
         event.update(payload)
         validate_event(event)
         line = json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n"
@@ -570,6 +651,13 @@ class TraceStore:
                 f.flush()
                 os.fsync(f.fileno())
         loaded.append(event)
+        if use_batch_index:
+            self._batch_max_seq = seq
+            self._batch_event_index[event["event_id"]] = event
+            if self._batch_id_sets is not None:
+                for id_key, id_set in self._batch_id_sets.items():
+                    if event.get(id_key):
+                        id_set.add(str(event[id_key]))
         return event, True
 
     def reference_artifact(
@@ -633,6 +721,8 @@ class TraceStore:
         tags: Optional[List[str]] = None,
         ts: Optional[str] = None,
         event_id: Optional[str] = None,
+        *,
+        ts_unknown: bool = False,
     ) -> Dict[str, Any]:
         with self._lock():
             events = self._load_events_unlocked()
@@ -646,7 +736,7 @@ class TraceStore:
             # during live execution (ts is None) so finished attempts don't stay stuck as 'open'.
             # If the gap since the previous attempt's last activity exceeds 5 minutes (pause / handoff),
             # close at the previous attempt's last activity timestamp instead of inflating it with idle wait time.
-            if ts is None:
+            if ts is None and not ts_unknown:
                 prev_open = self._find_open_phase(events, attempt_id=None, actor=eff_actor, exact_attempt=False)
                 if prev_open is not None and prev_open.get("attempt_id") not in (None, aid):
                     prev_aid = prev_open.get("attempt_id")
@@ -684,7 +774,7 @@ class TraceStore:
                 "git": git_info,
             }
             ev, created = self._append_event_unlocked(
-                "attempt_created", payload, actor=actor, ts=ts, event_id=event_id, events=events
+                "attempt_created", payload, actor=actor, ts=ts, event_id=event_id, events=events, ts_unknown=ts_unknown
             )
             if created:
                 self._set_current_attempt_unlocked(aid, actor=actor)
@@ -700,6 +790,7 @@ class TraceStore:
                         actor=actor,
                         ts=ts,
                         events=events,
+                        ts_unknown=ts_unknown,
                     )
             return ev
 
@@ -716,6 +807,14 @@ class TraceStore:
         *,
         selected: Optional[bool] = None,
         hypothesis: Optional[str] = None,
+        promoted: Optional[bool] = None,
+        promotion_reason: Optional[str] = None,
+        promotion_run_id: Optional[str] = None,
+        evidence_quality: Optional[str] = None,
+        blocked_reason: Optional[str] = None,
+        ts_unknown: bool = False,
+        source_key: Optional[str] = None,
+        source_revision: Optional[str] = None,
     ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {"attempt_id": attempt_id}
         if status is not None:
@@ -730,7 +829,23 @@ class TraceStore:
             payload["selected"] = bool(selected)
         if hypothesis is not None:
             payload["hypothesis"] = hypothesis
-        return self.append_event("attempt_updated", payload, actor=actor, ts=ts, event_id=event_id)
+        if promoted is not None:
+            payload["promoted"] = bool(promoted)
+        if promotion_reason is not None:
+            payload["promotion_reason"] = promotion_reason
+        if promotion_run_id is not None:
+            payload["promotion_run_id"] = promotion_run_id
+        if evidence_quality is not None:
+            payload["evidence_quality"] = evidence_quality
+        if blocked_reason is not None:
+            payload["blocked_reason"] = blocked_reason
+        if source_key is not None:
+            payload["source_key"] = source_key
+        if source_revision is not None:
+            payload["source_revision"] = source_revision
+        return self.append_event(
+            "attempt_updated", payload, actor=actor, ts=ts, event_id=event_id, ts_unknown=ts_unknown
+        )
 
     def add_action(
         self,
@@ -752,6 +867,10 @@ class TraceStore:
         actor: Optional[str] = None,
         ts: Optional[str] = None,
         event_id: Optional[str] = None,
+        *,
+        ts_unknown: bool = False,
+        source_key: Optional[str] = None,
+        source_revision: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self._lock():
             events = self._load_events_unlocked()
@@ -774,8 +893,12 @@ class TraceStore:
                 "iteration": iteration,
                 "branch": branch,
             }
+            if source_key is not None:
+                payload["source_key"] = source_key
+            if source_revision is not None:
+                payload["source_revision"] = source_revision
             ev, _ = self._append_event_unlocked(
-                "action_recorded", payload, actor=actor, ts=ts, event_id=event_id, events=events
+                "action_recorded", payload, actor=actor, ts=ts, event_id=event_id, events=events, ts_unknown=ts_unknown
             )
             return ev
 
@@ -793,6 +916,8 @@ class TraceStore:
         actor: Optional[str] = None,
         ts: Optional[str] = None,
         event_id: Optional[str] = None,
+        *,
+        ts_unknown: bool = False,
     ) -> Dict[str, Any]:
         with self._lock():
             events = self._load_events_unlocked()
@@ -810,7 +935,7 @@ class TraceStore:
                 "branch": branch,
             }
             ev, _ = self._append_event_unlocked(
-                "evidence_recorded", payload, actor=actor, ts=ts, event_id=event_id, events=events
+                "evidence_recorded", payload, actor=actor, ts=ts, event_id=event_id, events=events, ts_unknown=ts_unknown
             )
             return ev
 
@@ -836,6 +961,13 @@ class TraceStore:
         event_id: Optional[str] = None,
         target: Optional[str] = None,
         measurements: Optional[List[Dict[str, Any]]] = None,
+        *,
+        evidence_quality: Optional[str] = None,
+        case: Optional[str] = None,
+        role: Optional[str] = None,
+        ts_unknown: bool = False,
+        source_key: Optional[str] = None,
+        source_revision: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self._lock():
             events = self._load_events_unlocked()
@@ -861,8 +993,18 @@ class TraceStore:
             }
             if measurements:
                 payload["measurements"] = measurements
+            if evidence_quality is not None:
+                payload["evidence_quality"] = evidence_quality
+            if case is not None:
+                payload["case"] = case
+            if role is not None:
+                payload["role"] = role
+            if source_key is not None:
+                payload["source_key"] = source_key
+            if source_revision is not None:
+                payload["source_revision"] = source_revision
             ev, _ = self._append_event_unlocked(
-                "result_recorded", payload, actor=actor, ts=ts, event_id=event_id, events=events
+                "result_recorded", payload, actor=actor, ts=ts, event_id=event_id, events=events, ts_unknown=ts_unknown
             )
             return ev
 
@@ -874,6 +1016,9 @@ class TraceStore:
         reason: Optional[str] = None,
         actor: Optional[str] = None,
         ts: Optional[str] = None,
+        event_id: Optional[str] = None,
+        *,
+        ts_unknown: bool = False,
     ) -> Dict[str, Any]:
         return self.append_event(
             "edge_added",
@@ -885,6 +1030,8 @@ class TraceStore:
             },
             actor=actor,
             ts=ts,
+            event_id=event_id,
+            ts_unknown=ts_unknown,
         )
 
     def start_phase(

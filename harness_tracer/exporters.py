@@ -41,6 +41,18 @@ def _fmt_tokens(count: int) -> str:
     return str(count)
 
 
+def _attempt_measured_dur(att: Dict[str, Any]) -> float:
+    stats = att.get("stats") or {}
+    if stats.get("measured_duration_s") is not None:
+        return float(stats["measured_duration_s"])
+    if isinstance(att.get("measured_phase_summary"), dict):
+        return sum(float(v) for v in att["measured_phase_summary"].values())
+    ps = att.get("phase_summary")
+    if isinstance(ps, dict) and ps:
+        return sum(float(v) for k, v in ps.items() if k != "unattributed")
+    return float(stats.get("total_duration_s") or 0.0)
+
+
 def format_summary(dag: Dict[str, Any]) -> str:
     """Format a compact, human-readable terminal summary of the DAG and profiling."""
     meta = dag.get("meta", {})
@@ -48,6 +60,8 @@ def format_summary(dag: Dict[str, Any]) -> str:
     edges = dag.get("edges", [])
     best_id = dag.get("best_attempt_id")
     best_verified_id = dag.get("best_verified_attempt_id")
+    promoted_id = dag.get("promoted_attempt_id")
+    promoted_info = dag.get("promoted_info") or {}
     selected_id = dag.get("selected_attempt_id")
     gp = dag.get("global_profiling", {})
     gu = dag.get("global_usage", {})
@@ -57,16 +71,21 @@ def format_summary(dag: Dict[str, Any]) -> str:
     if meta.get("operator") or meta.get("target"):
         lines.append(f"Operator: {meta.get('operator', '-')} | Target: {meta.get('target', '-')}")
     tok_part = f" | Tokens: {_fmt_tokens(gu['total_tokens'])}" if gu.get("total_tokens") else ""
-    measured = sum(v for k, v in gp.get("by_phase", {}).items() if k != "unattributed")
+    measured = (
+        float(gp["measured_total_s"])
+        if gp.get("measured_total_s") is not None
+        else sum(v for k, v in gp.get("by_phase", {}).items() if k != "unattributed")
+    )
     timing = _fmt_dur(measured) if measured or any(a.get("timeline") for a in attempts) else "unknown"
     if best_id and best_verified_id and best_verified_id != best_id:
         best_part = f"Best: {best_id} (unverified) | Verified best: {best_verified_id}"
     else:
         best_part = f"Best: {best_id or '-'}"
+    prom_part = f" | Promoted: {promoted_id}" if promoted_id else ""
     sel_part = f" | Selected: {selected_id}" if selected_id else ""
     lines.append(
         f"Attempts: {len(attempts)} | Edges: {len(edges)} | "
-        f"{best_part}{sel_part} | Measured phase time: {timing}{tok_part}"
+        f"{best_part}{prom_part}{sel_part} | Measured phase time: {timing}{tok_part}"
     )
     lines.append("")
     lines.append("Attempts (Global DAG):")
@@ -74,10 +93,21 @@ def format_summary(dag: Dict[str, Any]) -> str:
         lines.append("  (none)")
     for att in attempts:
         star = "*" if att["id"] == best_id else " "
-        sel_tag = " [selected]" if selected_id and att["id"] == selected_id else ""
+        tags_inline = []
+        if promoted_id and att["id"] == promoted_id:
+            tags_inline.append("[promoted]")
+        if selected_id and att["id"] == selected_id:
+            tags_inline.append("[selected]")
+        eq = att.get("evidence_quality")
+        if eq in {"diagnostic", "insufficient", "blocked"}:
+            tags_inline.append(f"[{eq}]")
+        if att.get("blocked_events"):
+            tags_inline.append("[blocked/timeout]")
+        sel_tag = (" " + " ".join(tags_inline)) if tags_inline else ""
         st = att.get("status", "running")
         stats = att.get("stats", {})
-        dur = _fmt_dur(stats.get("total_duration_s", 0.0)) if att.get("timeline") else "unknown"
+        dur = _fmt_dur(_attempt_measured_dur(att)) if att.get("timeline") else "unknown"
+        comp_str = "uncollected" if stats.get("compile_telemetry_status") == "uncollected" else str(stats.get("compile_count", 0))
         metrics_str = _fmt_metrics(att.get("metrics", {}))
         shown_keys = list(att.get("metrics", {}))[:3]
         sources = att.get("metric_sources", {})
@@ -88,8 +118,11 @@ def format_summary(dag: Dict[str, Any]) -> str:
         tok_str = f", tok={_fmt_tokens(att_tok)}" if att_tok else ""
         lines.append(
             f"  {star} {att['id']:<5} [{st:<9}] {att['title']}{sel_tag} "
-            f"(compiles={stats.get('compile_count', 0)}, time={dur}{tok_str}, metrics: {metrics_str})"
+            f"(compiles={comp_str}, time={dur}{tok_str}, metrics: {metrics_str})"
         )
+        if promoted_id and att["id"] == promoted_id and promoted_info.get("reason"):
+            run_part = f" (run={promoted_info['run_id']})" if promoted_info.get("run_id") else ""
+            lines.append(f"          promoted{run_part}: {promoted_info['reason']}")
         if att.get("abandon_reason"):
             lines.append(f"          abandoned: {att['abandon_reason']}")
 
@@ -160,10 +193,11 @@ def export_mermaid(dag: Dict[str, Any]) -> str:
         stats = att.get("stats", {})
         metrics_str = _fmt_metrics(att.get("metrics", {}), limit=2)
         star = "★ " if aid == best_id else ""
+        att_time = _fmt_dur(_attempt_measured_dur(att)) if att.get("timeline") else "unknown"
         label = (
             f"{star}{_mermaid_escape(aid)}: {_mermaid_escape(att['title'])}"
             f"<br/>[{_mermaid_escape(att.get('status', 'running'))}] compiles={stats.get('compile_count', 0)} "
-            f"time={_fmt_dur(stats.get('total_duration_s', 0.0))}"
+            f"time={att_time}"
         )
         if metrics_str != "-":
             label += f"<br/>{_mermaid_escape(metrics_str)}"

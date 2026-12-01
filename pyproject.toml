@@ -25,6 +25,9 @@ agent-trace = "harness_tracer.cli:main"
 [tool.setuptools.packages.find]
 include = ["harness_tracer*", "agent_tracing*"]
 
+[tool.setuptools.package-data]
+"harness_tracer.viewer" = ["assets/*.html", "assets/*.css", "assets/js/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

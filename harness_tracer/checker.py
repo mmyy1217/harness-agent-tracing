@@ -5,7 +5,13 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from .graph import _is_number, build_dag
+from .graph import (
+    _NON_MEASURED_RESULT_STATUSES,
+    _NON_VERIFIED_EVIDENCE_QUALITIES,
+    _is_measured_metric_source,
+    _is_number,
+    build_dag,
+)
 from .store import TraceStore, atomic_write_json, sha256_file, utc_now
 
 
@@ -114,13 +120,20 @@ def check_trace(
 
     scoped_attempts = [a for a in attempts if attempt_id is None or a.get("id") == attempt_id]
 
-    # 1. Primary metric validity on `improved` attempts (same rule as `_select_best_attempt`).
+    # 1. Primary metric validity on measured/completed attempts (same rule as `_select_best_attempt`).
     if primary_metric:
         for att in scoped_attempts:
             aid = att.get("id")
             metrics = att.get("metrics") or {}
             has_key = primary_metric in metrics
             val = metrics.get(primary_metric)
+            att_status = att.get("status")
+            vs = att.get("verification_summary") or {}
+            perf_state = vs.get("perf_state")
+            explicit_non_primary = (
+                att.get("evidence_quality") in _NON_VERIFIED_EVIDENCE_QUALITIES
+                and not att.get("evidence_quality_inferred")
+            )
             if has_key and not _is_number(val):
                 findings.append(
                     _finding(
@@ -134,29 +147,55 @@ def check_trace(
                         dedupe_key=f"non_numeric_primary_metric:{aid}:{primary_metric}",
                     )
                 )
-            elif att.get("status") == "improved" and not has_key:
+            elif (
+                not has_key
+                and not explicit_non_primary
+                and (
+                    att_status in {"improved", "measured", "regressed"}
+                    or (
+                        att_status == "passed"
+                        and perf_state in {"measured_primary", "diagnostic_only", "measured_unranked"}
+                    )
+                )
+            ):
+                other_keys = [k for k in metrics if k != primary_metric]
+                if other_keys:
+                    preview = ", ".join(other_keys[:3])
+                    msg = (
+                        f"{aid} 标记为 {att_status} 但缺少主指标 '{primary_metric}'"
+                        f"（当前仅有辅助/诊断指标: {preview}）。"
+                        "请补充主指标，或显式标记 --evidence-quality diagnostic 以区别于独占验收口径。"
+                    )
+                    tmpl = f"harness-tracer update {aid} --metric {primary_metric}=VALUE  # 或 --evidence-quality diagnostic"
+                else:
+                    msg = (
+                        f"{aid} 标记为 {att_status} 但缺少主指标 '{primary_metric}'，"
+                        "无法参与 ★ 最优排名。"
+                    )
+                    tmpl = f"harness-tracer update {aid} --metric {primary_metric}=VALUE"
                 findings.append(
                     _finding(
                         rule="missing_primary_metric",
                         attempt_id=aid,
-                        message=(
-                            f"{aid} 标记为 improved 但缺少主指标 '{primary_metric}'，"
-                            "无法参与 ★ 最优排名。"
-                        ),
-                        fix_template=f"harness-tracer update {aid} --metric {primary_metric}=VALUE",
+                        message=msg,
+                        fix_template=tmpl,
                         dedupe_key=f"missing_primary_metric:{aid}:{primary_metric}",
                     )
                 )
 
-    # 2. `pivoted_from` edges without an explicit reason.
+    # 2. `pivoted_from` edges without an explicit reason (always checked);
+    #    `motivated_by` edges without `--reason` (checked in `--final` or `--quality`).
     for e in edges:
-        if e.get("type") != "pivoted_from":
+        etype = e.get("type")
+        if e.get("auto_inferred"):
             continue
         tgt = e.get("target")
         if attempt_id is not None and tgt != attempt_id:
             continue
-        if not (e.get("reason") or "").strip():
-            src = e.get("source")
+        if (e.get("reason") or "").strip():
+            continue
+        src = e.get("source")
+        if etype == "pivoted_from":
             findings.append(
                 _finding(
                     rule="missing_pivot_reason",
@@ -164,6 +203,16 @@ def check_trace(
                     message=f"转向边 {src} -> {tgt} (pivoted_from) 缺少 --reason 说明。",
                     fix_template=f"harness-tracer link {src} {tgt} --type pivoted_from --reason REASON",
                     dedupe_key=f"missing_pivot_reason:{src}->{tgt}",
+                )
+            )
+        elif etype == "motivated_by" and (final or quality):
+            findings.append(
+                _finding(
+                    rule="missing_motivated_reason",
+                    attempt_id=tgt,
+                    message=f"因果边 {src} -> {tgt} (motivated_by) 缺少 --reason 说明。",
+                    fix_template=f"harness-tracer link {src} {tgt} --type motivated_by --reason REASON",
+                    dedupe_key=f"missing_motivated_reason:{src}->{tgt}",
                 )
             )
 
@@ -279,10 +328,58 @@ def check_trace(
                     )
                 )
 
-    # 4. Final-only handoff checks: running attempts, open phases, and render freshness.
+        # 3c. Empty-metric `eval_perf` span spam (>=3 measured eval_perf results, all with empty metrics & measurements).
+        primary_perf_results = [
+            it
+            for it in items
+            if not it.get("superseded")
+            and it.get("role") not in {"reference", "control"}
+            and it.get("kind") == "result"
+            and it.get("primitive") == "eval_perf"
+            and str(it.get("status") or "").lower() not in _NON_MEASURED_RESULT_STATUSES
+        ]
+        if len(primary_perf_results) >= 3 and all(
+            not (it.get("metrics") or {}) and not (it.get("measurements") or [])
+            for it in primary_perf_results
+        ):
+            findings.append(
+                _finding(
+                    rule="eval_perf_missing_metrics",
+                    attempt_id=aid,
+                    message=(
+                        f"{aid} 记录了 {len(primary_perf_results)} 条 eval_perf 结果但全部缺少数值指标"
+                        "（metrics 与 measurements 均为空）。"
+                    ),
+                    fix_template="harness-tracer ingest-spans SPANS.jsonl  # 或在 result 中附带 --metric / --metric-json",
+                    dedupe_key=f"eval_perf_missing_metrics:{aid}",
+                )
+            )
+
+    # 4. Final-only handoff checks: running attempts, open phases, missing accuracy/timing telemetry, and render freshness.
     if final:
+        any_has_accuracy = any(
+            (a.get("verification_summary") or {}).get("accuracy_state") not in {None, "uncollected", "not_run"}
+            for a in attempts
+        )
+        timed_attempt_count = sum(1 for a in attempts if bool(a.get("timeline")))
+        finished_statuses = {"passed", "improved", "measured", "regressed", "failed"}
+        perf_attempts_untimed = [
+            a
+            for a in attempts
+            if a.get("status") in finished_statuses
+            and not a.get("timeline")
+            and any(
+                not it.get("superseded")
+                and it.get("role") not in {"reference", "control"}
+                and it.get("kind") == "result"
+                and it.get("primitive") == "eval_perf"
+                for it in (a.get("items") or [])
+            )
+        ]
+
         for att in scoped_attempts:
             aid = att.get("id")
+            vs = att.get("verification_summary") or {}
             if att.get("status") == "running":
                 findings.append(
                     _finding(
@@ -304,6 +401,54 @@ def check_trace(
                             dedupe_key=f"open_phase_unclosed:{aid}:{sp.get('span_id')}",
                         )
                     )
+            if (any_has_accuracy or quality) and vs.get("accuracy_state") == "uncollected":
+                findings.append(
+                    _finding(
+                        rule="perf_without_accuracy_event",
+                        attempt_id=aid,
+                        message=(
+                            f"{aid} 已记录性能数据但未关联独立正确性校验（eval_accuracy）事件，"
+                            "接手者无法区分“测了未录入”与“尚未校验”。"
+                        ),
+                        fix_template=(
+                            f"harness-tracer run --attempt {aid} --phase eval_accuracy --primitive eval_accuracy -- <正确性校验命令>"
+                            f"  # 若已执行，请按实测结果用 harness-tracer result --attempt {aid} --primitive eval_accuracy --status STATUS 补录"
+                        ),
+                        dedupe_key=f"perf_without_accuracy_event:{aid}",
+                    )
+                )
+            if (
+                att.get("status") in finished_statuses
+                and not att.get("timeline")
+                and (timed_attempt_count > 0 or quality)
+            ):
+                findings.append(
+                    _finding(
+                        rule="missing_timeline_spans",
+                        attempt_id=aid,
+                        message=(
+                            f"{aid} 已结束 ({att.get('status')}) 但缺少任何阶段/命令计时 span，"
+                            "时间线视图无法展示其真实执行耗时。"
+                        ),
+                        fix_template=f"harness-tracer ingest-spans SPANS.jsonl  # 或使用 harness-tracer run / --duration 补充耗时",
+                        dedupe_key=f"missing_timeline_spans:{aid}",
+                    )
+                )
+
+        if attempt_id is None and timed_attempt_count == 0 and not quality and len(perf_attempts_untimed) >= 2:
+            ids_preview = ", ".join(a["id"] for a in perf_attempts_untimed[:4])
+            more = f" 等 {len(perf_attempts_untimed)} 个尝试" if len(perf_attempts_untimed) > 4 else ""
+            findings.append(
+                _finding(
+                    rule="missing_timeline_spans",
+                    message=(
+                        f"整条 trace 缺少任何计时 span（{ids_preview}{more} 均记录了 eval_perf 但无耗时），"
+                        "时间线视图将为空。"
+                    ),
+                    fix_template="harness-tracer ingest-spans SPANS.jsonl  # 或使用 harness-tracer run 包裹编译/测速命令",
+                    dedupe_key="missing_timeline_spans:trace",
+                )
+            )
 
         if attempt_id is None:
             event_count = int(dag.get("event_count") or 0)
@@ -418,17 +563,64 @@ def check_trace(
 
             best_id = dag.get("best_attempt_id")
             best_verified_id = dag.get("best_verified_attempt_id")
-            any_has_accuracy = any(a.get("accuracy_status") != "unverified" for a in attempts)
             if best_id and any_has_accuracy and best_id != best_verified_id:
+                best_att = next((a for a in attempts if a.get("id") == best_id), None) or {}
+                best_vs = best_att.get("verification_summary") or {}
                 ver_note = f"，当前已验证最优为 {best_verified_id}" if best_verified_id else ""
+                if best_vs.get("accuracy_state") == "passed":
+                    att_eq = best_att.get("evidence_quality")
+                    att_eq_src = best_att.get("evidence_quality_source")
+                    ranked_key = primary_metric
+                    if not ranked_key:
+                        att_metrics = best_att.get("metrics") or {}
+                        for guess in ("latency_ms", "time_ms", "speedup", "tflops"):
+                            if _is_number(att_metrics.get(guess)) and _is_measured_metric_source(
+                                best_att, guess, primary_metric=primary_metric
+                            ):
+                                ranked_key = guess
+                                break
+                    metric_eq = (
+                        (best_att.get("metric_sources") or {}).get(ranked_key, {}).get("evidence_quality")
+                        if ranked_key
+                        else None
+                    )
+                    att_override_non_ver = (
+                        att_eq in _NON_VERIFIED_EVIDENCE_QUALITIES
+                        and att_eq_src == "attempt_updated"
+                    )
+                    metric_non_ver = metric_eq in _NON_VERIFIED_EVIDENCE_QUALITIES
+                    metric_lbl = ranked_key or "METRIC"
+                    base_confirm = (
+                        f'harness-tracer result "Exclusive confirm" --attempt {best_id} '
+                        f"--status STATUS --evidence-quality exclusive --metric {metric_lbl}=VALUE"
+                    )
+                    if metric_non_ver and not att_override_non_ver:
+                        best_msg = (
+                            f"主指标最快候选 {best_id} 的排名指标 '{metric_lbl}' 来源证据被标记为 '{metric_eq}'（非独占验收口径）{ver_note}。"
+                        )
+                        best_tmpl = base_confirm
+                    elif att_override_non_ver:
+                        best_msg = (
+                            f"主指标最快候选 {best_id} 的尝试级证据口径被显式标记为 '{att_eq}'（非独占验收口径）{ver_note}。"
+                        )
+                        best_tmpl = f"{base_confirm} && harness-tracer update {best_id} --evidence-quality exclusive"
+                    else:
+                        eq_label = metric_eq or att_eq or "diagnostic"
+                        best_msg = (
+                            f"主指标最快候选 {best_id} 的性能证据仅标记为 '{eq_label}'（非独占验收口径）{ver_note}。"
+                        )
+                        best_tmpl = base_confirm
+                else:
+                    best_msg = (
+                        f"主指标最快候选 {best_id} 尚未关联通过的独立正确性校验（eval_accuracy）{ver_note}。"
+                    )
+                    best_tmpl = f"harness-tracer run --attempt {best_id} --phase eval_accuracy --primitive eval_accuracy -- <正确性校验命令>"
                 findings.append(
                     _finding(
                         rule="best_unverified",
                         attempt_id=best_id,
-                        message=(
-                            f"主指标最快候选 {best_id} 尚未关联通过的独立正确性校验（eval_accuracy）{ver_note}。"
-                        ),
-                        fix_template=f"harness-tracer run --attempt {best_id} --phase eval_accuracy --primitive eval_accuracy -- <正确性校验命令>",
+                        message=best_msg,
+                        fix_template=best_tmpl,
                         dedupe_key=f"best_unverified:{best_id}",
                     )
                 )

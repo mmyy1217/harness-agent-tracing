@@ -14,11 +14,12 @@ from .checker import check_trace, format_check_report, record_render_state, sele
 from .exporters import export_bundle, export_mermaid, format_summary
 from .graph import build_dag
 from .guard import parse_hook_stdin, run_guard_post_tool, run_guard_stop
-from .ingest import ingest_file, run_adapter
+from .harness_sync import find_harness_managed_trace_conflict, get_harness_trace_binding, sync_harness_project
+from .ingest import ingest_file, ingest_spans, run_adapter
 from .renderer import render_html
 from .runner import _read_measurements, resolve_phase_and_primitive, run_wrapped_command
 from .server import serve_trace
-from .store import TraceStore, atomic_write_bytes, validate_event
+from .store import TraceStore, VALID_EVIDENCE_QUALITIES, VALID_ITEM_ROLES, atomic_write_bytes, slugify, validate_event
 from .usage import sync_usage_to_store
 
 
@@ -376,10 +377,17 @@ def build_parser() -> argparse.ArgumentParser:
     # update
     sp = sub.add_parser("update", parents=[common], help="Update an attempt status, summary, abandon reason, or metrics")
     sp.add_argument("attempt_id", nargs="?", default=None, help="Attempt ID (e.g., A1; defaults to current active attempt)")
-    sp.add_argument("--status", default=None, help="Status (running|passed|improved|regressed|failed|abandoned)")
+    sp.add_argument("--status", default=None, help="Status (running|passed|improved|regressed|failed|abandoned|blocked|timeout)")
     sp.add_argument("--hypothesis", "--idea", dest="hypothesis", default=None, help="Update optimization idea / rationale")
     sp.add_argument("--summary", default=None, help="Measured result & tradeoff summary")
     sp.add_argument("--abandon-reason", default=None, help="Why this direction was abandoned")
+    sp.add_argument(
+        "--evidence-quality",
+        choices=list(VALID_EVIDENCE_QUALITIES),
+        default=None,
+        help="Evidence scope/validity (exclusive|diagnostic|insufficient|blocked)",
+    )
+    sp.add_argument("--blocked-reason", default=None, help="Why verification/retest was blocked or timed out")
     sp.add_argument("--metric", action="append", help="Metric key=value (repeatable)")
     sel_grp = sp.add_mutually_exclusive_group()
     sel_grp.add_argument("--select", action="store_true", help="Mark this attempt as the chosen delivery/handoff baseline")
@@ -424,8 +432,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("title", help="Result title")
     sp.add_argument("--attempt", default=None, help="Owning attempt ID (defaults to current active attempt)")
     sp.add_argument("--no-attempt", action="store_true", help="Do not attach to current active attempt")
-    sp.add_argument("--status", required=True, help="Status (passed|improved|regressed|failed)")
+    sp.add_argument("--status", required=True, help="Status (passed|improved|regressed|failed|blocked|timeout|skipped)")
     sp.add_argument("--primitive", default="eval_perf", help="Primitive (default: eval_perf)")
+    sp.add_argument(
+        "--evidence-quality",
+        choices=list(VALID_EVIDENCE_QUALITIES),
+        default=None,
+        help="Evidence scope/validity (exclusive|diagnostic|insufficient|blocked)",
+    )
+    sp.add_argument("--case", default=None, help="Case/shape label (e.g., distinct/gate_up)")
+    sp.add_argument(
+        "--role",
+        choices=list(VALID_ITEM_ROLES),
+        default=None,
+        help="Result role (primary|reference|control); reference/control reruns do not overwrite attempt metrics/status",
+    )
     sp.add_argument("--target", default=None, help="Command or target executed (useful when command ran outside `run`)")
     sp.add_argument("--metric", action="append", help="Metric key=value")
     sp.add_argument("--metric-json", default=None, help="Read numeric metrics from JSON file and attach it as an artifact")
@@ -504,6 +525,56 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("source", type=Path, help="Path to JSON/JSONL payload or external workspace/file (with --adapter)")
     sp.add_argument("--adapter", type=Path, default=None, help="Optional Python adapter file defining collect(source)")
 
+    # ingest-spans
+    sp = sub.add_parser(
+        "ingest-spans",
+        parents=[common],
+        help="Batch-ingest multi-attempt JSONL/JSON execution spans with optional clock calibration and idempotent IDs",
+    )
+    sp.add_argument("sources", nargs="+", type=Path, help="One or more span JSONL/JSON files")
+    clk_grp = sp.add_mutually_exclusive_group()
+    clk_grp.add_argument(
+        "--clock-offset",
+        type=float,
+        default=0.0,
+        help="Seconds to add to remote span timestamps to align with host clock",
+    )
+    clk_grp.add_argument(
+        "--clock-file",
+        type=Path,
+        default=None,
+        help="Clock calibration JSON file ({before, after, remote} or {offset_s})",
+    )
+    sp.add_argument("--attempt", default=None, help="Default attempt ID for spans without attempt/version")
+    sp.add_argument("--only-attempts", action="append", default=None, help="Comma-separated or repeatable attempt IDs to include")
+    sp.add_argument("--exclude-attempts", action="append", default=None, help="Comma-separated or repeatable attempt IDs to skip")
+    sp.add_argument(
+        "--reference-attempts",
+        action="append",
+        default=None,
+        help="Comma-separated or repeatable attempt IDs to tag as role=reference (e.g., baseline control reruns)",
+    )
+    sp.add_argument(
+        "--role",
+        choices=list(VALID_ITEM_ROLES),
+        default=None,
+        help="Default item role for spans without an explicit role",
+    )
+    sp.add_argument("--target", default=None, help="Default target label for spans without an explicit target")
+    sp.add_argument(
+        "--evidence-quality",
+        choices=list(VALID_EVIDENCE_QUALITIES),
+        default=None,
+        help="Default evidence quality for spans without an explicit evidence_quality",
+    )
+    sp.add_argument(
+        "--perf-evidence-quality",
+        choices=list(VALID_EVIDENCE_QUALITIES),
+        default=None,
+        help="Default evidence quality applied only to eval_perf spans in mixed-phase sweep files",
+    )
+    sp.add_argument("--strict", action="store_true", help="Fail if any span references an unknown attempt ID")
+
     # show / export / render / serve
     sub.add_parser("show", parents=[common], help="Print a terminal summary of the current trace DAG and phase profiling")
 
@@ -517,6 +588,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("serve", parents=[common], help="Start a lightweight local live-preview web server")
     sp.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    sp.add_argument("--follow-harness", action="store_true", help="Self-check and refresh this enabled local Harness project")
     sp.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
 
     # usage / sync-usage
@@ -536,6 +608,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("sync-usage", parents=[common], help="Auto-import LLM token usage from local Codex/Claude/generic session logs")
     sp.add_argument("--source", choices=["auto", "codex", "claude", "generic"], default="auto", help="Transcript format (default: auto)")
     sp.add_argument("--file", dest="session_file", type=Path, default=None, help="Explicit path to a session JSONL file")
+
+    sp = sub.add_parser("sync-harness", parents=[common], help="Idempotently sync an Operator Harness project (.workspace/<project>) into a white-box trace")
+    sp.add_argument("--project-dir", type=Path, required=True, help="Explicit path to the Operator Harness project directory (.workspace/<project_id>)")
+    sp.add_argument("--no-render", action="store_true", help="Sync events and watermark without rendering index.html")
 
     # check / guard / doctor / upgrade
     sp = sub.add_parser("check", parents=[common], help="Check trace quality, primary metrics, causal reasons, and handoff readiness")
@@ -568,6 +644,46 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+_MANUAL_WRITE_COMMANDS = {
+    "attempt",
+    "update",
+    "action",
+    "evidence",
+    "result",
+    "link",
+    "phase",
+    "block",
+    "run",
+    "ingest",
+    "ingest-spans",
+    "register-primitive",
+}
+
+
+def _guard_harness_managed_trace_write(store: TraceStore, command: str) -> None:
+    """Refuse manual write commands against a trace bound to an Operator Harness project."""
+    if command not in _MANUAL_WRITE_COMMANDS or not store.trace_id:
+        return
+    try:
+        binding = get_harness_trace_binding(store)
+    except ValueError as exc:
+        # Propagate corrupt/unreadable metadata errors; only ignore invalid trace_id format
+        # so downstream store validation reports its standard trace_id error.
+        if "Invalid trace_id" in str(exc):
+            return
+        raise
+    if binding is not None:
+        proj_id = binding["project_id"]
+        proj_dir = binding["project_dir"]
+        raise ValueError(
+            f"Refusing manual `harness-tracer {command}` on Operator Harness-managed trace '{store.trace_id}' "
+            f"(bound to project '{proj_id}' at {proj_dir}). "
+            f"Do not mix manual harness-tracer events with sync-harness output; update the Operator Harness ledger "
+            f"and run `harness-tracer --dir {store.base_dir} --trace {store.trace_id} sync-harness --project-dir {proj_dir}`, "
+            f"or pass `--trace <separate_id>` for a standalone manual trace."
+        )
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -576,10 +692,36 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         if args.command == "init":
+            target_tid = slugify(args.trace_id or args.title)
+            store._validate_trace_id(target_tid)
+            if not args.force:
+                conflict = find_harness_managed_trace_conflict(
+                    store.base_dir,
+                    target_tid,
+                    workspace_root=store.workspace_root,
+                )
+                if conflict is not None:
+                    raise ValueError(
+                        f"Refusing to initialize manual trace '{target_tid}' at {store.base_dir}: "
+                        f"this (store_dir, trace_id) is reserved by Operator Harness project "
+                        f"'{conflict['project_id']}' ({conflict['project_dir']}). "
+                        f"Do not mix manual `harness-tracer init/attempt/result` events into a Harness-managed trace. "
+                        f"Use `harness-tracer --dir {store.base_dir} --trace {target_tid} sync-harness "
+                        f"--project-dir {conflict['project_dir']}` (via $harness-tracing), "
+                        f"choose a separate scratch `--id`, or pass `--force` to override."
+                    )
+                probe_store = TraceStore(base_dir=store.base_dir, trace_id=target_tid, workspace_root=store.workspace_root)
+                binding = get_harness_trace_binding(probe_store)
+                if binding is not None:
+                    raise ValueError(
+                        f"Refusing to overwrite Operator Harness-managed trace '{target_tid}' at {store.base_dir} "
+                        f"(bound to project '{binding['project_id']}' at {binding['project_dir']}). "
+                        f"Use `sync-harness` or choose a separate `--id` (or pass `--force` to override)."
+                    )
             cfg = store.load_config()
             meta = store.init_trace(
                 title=args.title,
-                trace_id=args.trace_id,
+                trace_id=target_tid,
                 operator=args.operator,
                 target=args.target if args.target is not None else cfg.get("default_target"),
                 primary_metric=args.metric if args.metric is not None else cfg.get("default_metric"),
@@ -590,6 +732,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
             _print_result(meta, args.json, f"Initialized trace '{meta['trace_id']}' at {store.trace_dir}")
             return 0
+
+        _guard_harness_managed_trace_write(store, args.command)
 
         if args.command == "list":
             traces = store.list_traces()
@@ -641,6 +785,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 actor=actor,
                 selected=selected_flag,
                 hypothesis=args.hypothesis,
+                evidence_quality=args.evidence_quality,
+                blocked_reason=args.blocked_reason,
             )
             _print_result(ev, args.json, f"Updated attempt {target_attempt}")
             _emit_inline_hint(store, "update", attempt_id=target_attempt)
@@ -774,6 +920,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 iteration=args.iteration,
                 branch=args.branch,
                 actor=actor,
+                evidence_quality=args.evidence_quality,
+                case=args.case,
+                role=args.role,
             )
             _print_result(ev, args.json, f"Recorded result {ev['item_id']} ({args.status}): {args.title}")
             _emit_inline_hint(store, "result", attempt_id=target_attempt)
@@ -892,6 +1041,48 @@ def main(argv: Optional[List[str]] = None) -> int:
             _print_result(counts, args.json, f"Ingested into '{store.trace_id}': {counts}")
             return 0
 
+        if args.command == "ingest-spans":
+            def _parse_id_set(values: Optional[List[str]]) -> Optional[Set[str]]:
+                if not values:
+                    return None
+                out: Set[str] = set()
+                for raw in values:
+                    for part in str(raw).split(","):
+                        p = part.strip()
+                        if p:
+                            out.add(p)
+                return out
+
+            summary = ingest_spans(
+                store,
+                args.sources,
+                clock_offset_s=args.clock_offset,
+                clock_file=args.clock_file,
+                default_attempt=args.attempt,
+                only_attempts=_parse_id_set(args.only_attempts),
+                exclude_attempts=_parse_id_set(args.exclude_attempts),
+                reference_attempts=_parse_id_set(args.reference_attempts),
+                default_role=args.role,
+                default_target=args.target,
+                default_evidence_quality=args.evidence_quality,
+                perf_evidence_quality=args.perf_evidence_quality,
+                default_actor=actor,
+                strict=args.strict,
+            )
+            unk_note = (
+                f", skipped_unknown={summary['skipped_unknown']} ({summary['unknown_attempts']})"
+                if summary["skipped_unknown"]
+                else ""
+            )
+            _print_result(
+                summary,
+                args.json,
+                f"Ingested {summary['ingested']} span(s) into '{store.trace_id}' "
+                f"(duplicates={summary['skipped_duplicates']}, filtered={summary['skipped_filtered']}{unk_note}, "
+                f"clock_offset={summary['clock_offset_s']:+.3f}s)",
+            )
+            return 0
+
         if args.command == "show":
             dag = build_dag(store)
             if args.json:
@@ -955,7 +1146,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
 
         if args.command == "serve":
-            serve_trace(store, host=args.host, port=args.port)
+            serve_trace(store, host=args.host, port=args.port, follow_harness=args.follow_harness)
             return 0
 
         if args.command == "usage":
@@ -1018,6 +1209,25 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"Synced {summary['imported']} usage record(s) ({summary['total_tokens_imported']} tokens) "
                 f"from {len(summary['files_scanned'])} file(s) (skipped {summary['skipped_duplicates']} duplicates)",
             )
+            return 0
+
+        if args.command == "sync-harness":
+            explicit_store = TraceStore(base_dir=args.dir) if args.dir is not None else None
+            summary = sync_harness_project(
+                project_dir=args.project_dir,
+                store=explicit_store,
+                trace_id=args.trace,
+                render=not args.no_render,
+            )
+            prom = f", promoted={summary['promoted_candidate_id']}" if summary.get("promoted_candidate_id") else ""
+            best = f", best={summary['best_attempt_id']}" if summary.get("best_attempt_id") else ""
+            human = (
+                f"Synced Operator Harness project '{summary['project_id']}' -> trace '{summary['trace_id']}' "
+                f"(+{summary['added_events']} event(s), total={summary['total_events']}, "
+                f"upstream_events={summary['upstream_event_count']}{prom}{best})\n"
+                f"Viewer: {summary['viewer_path']}"
+            )
+            _print_result(summary, args.json, human)
             return 0
 
         if args.command == "check":

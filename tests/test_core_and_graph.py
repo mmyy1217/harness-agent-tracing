@@ -1,6 +1,7 @@
 """Unit tests for TraceStore, PrimitiveRegistry, DAG edges, blocks, and phase profiling."""
 
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import subprocess
 
@@ -257,3 +258,24 @@ def test_result_status_machine_auto_vs_explicit(tmp_path: Path):
     dag = build_dag(store)
     assert dag["attempts"][0]["status"] == "failed"
     assert dag["attempts"][1]["status"] == "abandoned"
+
+
+def test_accepted_run_closes_only_unscored_siblings(tmp_path):
+    store = TraceStore(base_dir=tmp_path / ".agent-tracing", workspace_root=tmp_path)
+    store.init_trace("Candidate registration")
+    for cid in ("C1", "C1f", "C2"):
+        store.add_attempt(cid, attempt_id=cid, capture_git=False)
+    store.update_attempt(attempt_id="C1f", status="passed")
+    meta = store.load_meta()
+    meta["operator_harness"] = {"candidates": {"C2": {"producer_run": "r2"}}, "execution_timeline": {"runs": [
+        {"lifecycle_status": "accepted", "open": False, "evaluated_candidate_id": "C1f",
+         "produced_candidate_ids": ["C1", "C1f"]},
+        {"run_id": "r2", "stage": "develop", "lifecycle_status": "in_flight", "open": True,
+         "jobs": [{"final_status": "running"}], "produced_candidate_ids": ["C2"]},
+    ]}}
+    store.meta_path.write_text(json.dumps(meta))
+    attempts = {a["id"]: a for a in build_dag(store)["attempts"]}
+    assert attempts["C1"]["status"] == "producer_finished"
+    assert attempts["C1"]["accuracy_status"] == "unverified"
+    assert attempts["C1f"]["status"] == "passed"
+    assert attempts["C2"]["status"] == "running"
