@@ -1,4 +1,4 @@
-"""Idempotent adapter syncing an Operator Harness project (`.workspace/<project>`) into a white-box trace.
+"""Idempotently project a legacy Operator Harness or TileLang Harness project into a trace.
 
 Supports upstream contracts from `tile-ai/tilelang-mlir-ascend` (`harness` branch):
 - `operator-harness/project@1` (`project.json`)
@@ -35,14 +35,14 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from .checker import load_render_state, record_render_state
 from .graph import build_dag
 from .harness.contracts import (
-    BACKEND_METRICS,
     MAX_CODE_SNAPSHOT_BYTES,
+    PROJECT_STATE_DIRS,
     SUPPORTED_PROJECT_SCHEMA,
     SUPPORTED_SEARCH_SCHEMAS,
     HarnessContractError,
     _check_contract_version,
     _check_doc_identity,
-    _compute_comparison_identity,
+    _comparison_digest,
     _detect_primary_metric_and_backend,
     _extract_prose_summary,
     _extract_source_files,
@@ -50,9 +50,9 @@ from .harness.contracts import (
     _load_item_or_ref,
     _load_strategy_plan,
     _logical_code_path,
+    _measurement_contract,
     _norm_ws_rel,
     _parse_iso_instant,
-    _previous_comparison_identity,
     _read_json,
     _require,
     _resolve_evidence_candidates,
@@ -70,6 +70,7 @@ from .harness.measurements import collect_measurements
 from .harness.materials import collect_materials
 from .harness.strategies import case_assignments, reviewed_origins, strategy_labels
 from .harness.projections import build_comparison_groups
+from .harness.tilelang_history import add_tilelang_bench_phases
 from .harness.timeline import extract_harness_timeline
 from .renderer import VIEWER_ASSETS_SIG, render_html, write_html_atomic
 from .store import TraceStore, atomic_write_json, sha256_file, utc_now
@@ -125,9 +126,8 @@ def find_harness_managed_trace_conflict(
 ) -> Optional[Dict[str, str]]:
     """Return project metadata if `(base_dir, trace_id)` is reserved by an enabled Operator Harness project.
 
-    Inspects enclosing/nearby `project.json` manifests (and sibling `.workspace/*/project.json`
-    under enclosing roots of both `base_dir` and `workspace_root`) without raising on unrelated
-    or malformed manifests.
+    Inspects both project state directories under enclosing roots of `base_dir` and `workspace_root`.
+    Unrelated or malformed manifests are ignored.
     """
     resolved_base = Path(base_dir).expanduser().resolve()
     target_tid = str(trace_id or "").strip()
@@ -165,14 +165,15 @@ def find_harness_managed_trace_conflict(
                 break
             visited_dirs.add(cur)
             _add_manifest(cur / "project.json")
-            ws_dir = cur / ".workspace"
-            try:
-                if ws_dir.exists() and not ws_dir.is_symlink() and ws_dir.is_dir():
-                    for child in sorted(ws_dir.iterdir()):
-                        if child.is_dir() and not child.is_symlink():
-                            _add_manifest(child / "project.json")
-            except OSError:
-                pass
+            for name in PROJECT_STATE_DIRS:
+                state_dir = cur / name
+                try:
+                    if not state_dir.is_symlink() and state_dir.is_dir():
+                        for child in sorted(state_dir.iterdir()):
+                            if child.is_dir() and not child.is_symlink():
+                                _add_manifest(child / "project.json")
+                except OSError:
+                    pass
             if cur.parent == cur:
                 break
             cur = cur.parent
@@ -194,7 +195,7 @@ def find_harness_managed_trace_conflict(
         configured_tid = str(tracing.get("trace_id") or f"harness-{proj_id}").strip()
         if configured_tid != target_tid:
             continue
-        ws_root = proj_dir.parent.parent.resolve() if proj_dir.parent.name == ".workspace" else proj_dir
+        ws_root = proj_dir.parent.parent if proj_dir.parent.name in PROJECT_STATE_DIRS else proj_dir
         raw_store_dir = tracing.get("store_dir")
         try:
             if isinstance(raw_store_dir, str) and raw_store_dir.strip():
@@ -305,8 +306,10 @@ def sync_harness_project(
     resolved_project_dir, workspace_root = _resolve_workspace_root(project_dir)
     eff_trace_id = trace_id or f"harness-{resolved_project_dir.name}"
     if store is None:
+        output_dir = (resolved_project_dir / "tracing" if resolved_project_dir.parent.name == ".tilelang-harness"
+                      else workspace_root / ".agent-tracing")
         trace_store = TraceStore(
-            base_dir=workspace_root / ".agent-tracing",
+            base_dir=output_dir,
             trace_id=eff_trace_id,
             workspace_root=workspace_root,
         )
@@ -1002,19 +1005,14 @@ def _sync_harness_project_locked(
                             f"run {run_id} evaluation-plan project_id ({plan_data.get('project_id')!r}) mismatches project ({project_id!r})",
                         )
 
+                backend_spec = run.get("backend_spec")
+                measurement = _measurement_contract(plan_data, backend_spec)
                 raw_eligible = validation_meta.get("eligible", False)
                 _require(
                     isinstance(raw_eligible, bool),
                     f"run {run_id} acceptance validation eligible field must be a boolean, got {raw_eligible!r}",
                 )
                 eligible = raw_eligible is True
-                ev_rev = _short_digest(
-                    f"{result_ref['sha256']}:{val_ref['sha256']}:{(plan_ref or {}).get('sha256', '')}"
-                    f":eligible={int(eligible)}:target={target_cand or ''}"
-                )
-                run_source_key = f"oh:run:{run_id}"
-                cur_active_rev = current_source_rev.get(run_source_key)
-                cur_base_rev = cur_active_rev.split("#", 1)[0] if cur_active_rev else None
                 measured = plan_data.get("performance_kind", "none") != "none"
                 stat_name = str(plan_data.get("statistic") or "median")
                 if measured:
@@ -1023,8 +1021,8 @@ def _sync_harness_project_locked(
                         f"run {run_id} unsupported evaluation-plan performance statistic: {stat_name!r}",
                     )
                 plan_cases = {c["id"]: c for c in (plan_data.get("cases") or []) if isinstance(c, dict) and c.get("id")}
-                ex_backend = (plan_data.get("execution") or {}).get("backend")
-                run_metric_key = (plan_data.get("execution") or {}).get("metric") or BACKEND_METRICS.get(ex_backend) or primary_metric
+                ex_backend = measurement["backend"] if measurement else (plan_data.get("execution") or {}).get("backend")
+                run_metric_key = measurement["metric"] if measurement else primary_metric
 
                 decoded_receipts = decode_execution_receipts(
                     workspace_root,
@@ -1034,6 +1032,23 @@ def _sync_harness_project_locked(
                     run_id=run_id,
                     candidate_id=target_cand,
                 )
+                if backend_spec is not None:
+                    _require(all(r["backend"] == ex_backend for r in decoded_receipts),
+                             f"run {run_id} execution receipt backend mismatches the frozen backend")
+                if measurement and measurement.get("requires_device_receipt") is True:
+                    eligible = eligible and bool(decoded_receipts) and all(
+                        r["attestation"]["device_identity_ok"] and r["attestation"]["device_exits_ok"]
+                        and r["attestation"]["device_status"] == "released"
+                        and r["attestation"]["device_conflicts"] == 0 for r in decoded_receipts
+                    )
+                revision = (f"{result_ref['sha256']}:{val_ref['sha256']}:{(plan_ref or {}).get('sha256', '')}"
+                            f":eligible={int(eligible)}:target={target_cand or ''}")
+                if backend_spec is not None:
+                    revision += f":measurement={json.dumps(measurement, sort_keys=True)}"
+                ev_rev = _short_digest(revision)
+                run_source_key = f"oh:run:{run_id}"
+                cur_active_rev = current_source_rev.get(run_source_key)
+                cur_base_rev = cur_active_rev.split("#", 1)[0] if cur_active_rev else None
                 decoded_receipts_by_run[run_id] = decoded_receipts
                 dur_s, rec_start, rec_end = summarize_receipt_timing(decoded_receipts)
                 run_records[run_id] = {
@@ -1272,8 +1287,13 @@ def _sync_harness_project_locked(
                     )
 
                 if target_cand:
-                    computed_comp = _compute_comparison_identity(plan_data)
-                    prev_comp = _previous_comparison_identity(plan_data)
+                    computed_comp = _comparison_digest(plan_data, measurement) if measurement else None
+                    prev_comp = _comparison_digest(plan_data)
+                    prev_measurement_comp = None
+                    if measurement and "requires_device_receipt" in measurement:
+                        prev_measurement_comp = _comparison_digest(
+                            plan_data, {k: measurement[k] for k in ("backend", "metric")}
+                        )
                     raw_comp = validation_meta.get("comparison")
                     raw_comp_s = raw_comp.strip() if isinstance(raw_comp, str) and raw_comp.strip() else ""
                     declared_comp_mismatch = False
@@ -1284,7 +1304,7 @@ def _sync_harness_project_locked(
                         display_comp_id = computed_comp
                         comp_source = "plan"
                         comparable_contract = True
-                        if raw_comp_s and raw_comp_s not in {computed_comp, prev_comp}:
+                        if raw_comp_s and raw_comp_s not in {computed_comp, prev_comp, prev_measurement_comp}:
                             declared_comp_mismatch = True
                             knowledge_warnings.append(
                                 {
@@ -1346,6 +1366,7 @@ def _sync_harness_project_locked(
                             "comparison_identity": display_comp_id,
                             "comparison_source": comp_source,
                             "previous_comparison_identity": prev_comp,
+                            "previous_measurement_identity": prev_measurement_comp,
                             "comparable_contract": comparable_contract,
                             "backend": str(ex_backend or ""),
                             "metric": run_metric_key,
@@ -2076,6 +2097,7 @@ def _sync_harness_project_locked(
         verified_observations=verified_observations,
         checked_at=sync_checked_at,
     )
+    tl_warnings.extend(add_tilelang_bench_phases(resolved_project_dir, execution_timeline, checked_at=sync_checked_at, candidates=candidates_view))
     execution_timeline["missing_timeline_runs"] = sorted(
         path.parent.name for path in (resolved_project_dir / "runs").glob("*/RESULT.md")
         if path.is_file() and path.resolve() == path and path.parent.name not in runs)

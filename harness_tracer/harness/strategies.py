@@ -76,10 +76,17 @@ def reviewed_origins(workspace, project, candidates, manifests):
         _verify_ref(workspace, project, item["report"], "strategy history report")
         assignments = candidates[cid]["assignments"]
         reviews = item.get("cases", {})
-        if set(reviews) != set(assignments["cases"]):
+        if not isinstance(reviews, dict):
+            continue
+        known_cases = set(assignments["cases"])
+        if not known_cases:
+            known_cases = {name for run in candidates[cid].get("bench_results", []) for name in run["cases"]}
+        if set(reviews) != known_cases:
             continue
         if any(not isinstance(ids, list) or any(origin not in candidates for origin in ids)
                for ids in reviews.values()):
             continue
+        if not assignments["cases"]:
+            assignments["cases"] = dict.fromkeys(reviews)
         assignments["reviewed_origins"] = reviews
         assignments["review_source"] = item["report"]

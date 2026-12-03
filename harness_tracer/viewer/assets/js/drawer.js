@@ -588,7 +588,21 @@ function renderRunDrawer(run) {
     <div>${esc(phaseTotals(run) || '暂无阶段耗时记录')}</div>
     ${['compile','accuracy','benchmark'].filter(k => !spans.some(s => s.phase === k)).map(k => `<div class="item-meta">${workerPhaseLabels[k]} · 未采到独立边界</div>`).join('')}
     ${spans.length ? `<div class="item-meta">主机墙钟耗时。懒编译可包含在精度或测速阶段中，阶段不能直接相加。</div>
-    <details><summary>逐次记录（${spans.length}）</summary>${spans.map(s => `<div class="item-meta">${esc(workerPhaseLabels[s.phase] || s.phase)} · ${esc(s.case_id || s.request_id)} · ${phaseDuration(s.duration_s)} · ${s.source === 'jit_log_seconds' ? esc((s.scope === 'guard' ? '设备守护日志 ' : '评测进程日志 ') + (s.log_window ? s.log_window.slice(1).map(t => t.slice(11)).join('–') : '') + '（源时钟，秒级）') : (s.started_at && s.ended_at ? esc(fmtClock(Date.parse(s.started_at)) + '–' + fmtClock(Date.parse(s.ended_at))) + (s.aligned ? '' : '（执行端，未对齐）') : '仅有耗时')} · ${s.status === 'unobserved' ? '未观测到边界' : s.status === 'end_unknown' ? '只有开始记录' : s.status === 'interrupted' ? '中断' : '完成'}</div>`).join('')}</details>` : ''}</div>`;
+    <details><summary>逐次记录（${spans.length}）</summary>${spans.map(s => {
+      const phase = observedPhaseLabel(s);
+      let clock = '仅有耗时';
+      if (s.source === 'jit_log_seconds') {
+        const log = s.scope === 'guard' ? '设备守护日志' : '评测进程日志';
+        const range = s.log_window ? s.log_window.slice(1).map(t => t.slice(11)).join('–') : '';
+        clock = `${log} ${range}（源时钟，秒级）`;
+      } else if (s.started_at) {
+        const end = s.ended_at ? fmtClock(Date.parse(s.ended_at)) : '结束未知';
+        clock = `${fmtClock(Date.parse(s.started_at))}–${end}${s.aligned ? '' : '（执行端，未对齐）'}`;
+      }
+      const text = [phase, s.case_id || s.request_id, phaseDuration(s.duration_s), clock, phaseStatusLabel(s.status)];
+      if (s.source === 'tilelang_bench') text.push('TileLang 本地 bench', s.evaluation_id, s.source_path);
+      return `<div class="item-meta">${esc(text.filter(Boolean).join(' · '))}</div>`;
+    }).join('')}</details>` : ''}</div>`;
   html += `<div class="section">
     <div class="section-title"><span>任务与候选</span><span>${esc(timingStatusLabel(run.timing_status))}</span></div>
     <div class="oh-kv-grid">
@@ -862,6 +876,11 @@ function renderHarnessCandidateDrawer(att, oh) {
 
   // Tab 1: `概览与验收` — 100% Operator Harness native primitives, all expanded by default.
   let html = renderCaseStrategies(oh, att.id);
+  for (const result of (ohCand.bench_results || []).slice().reverse()) {
+    const rows = Object.entries(result.cases).map(([name, [base, measured, speedup]]) =>
+      `<tr><th>${esc(name)}</th><td>${base.toFixed(3)}</td><td>${measured.toFixed(3)}</td><td>${speedup.toFixed(2)}×</td></tr>`).join('');
+    html += `<section class="section"><div class="section-title">配对实测 · ${esc(result.run)}</div><table><thead><tr><th>用例</th><th>基线 ms</th><th>候选 ms</th><th>加速</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  }
 
   // 1. Candidate manifest (`candidate@2`) + native lineage + promotion (`tree.best`)
   const isPromoted = Boolean(DAG.promoted_attempt_id && DAG.promoted_attempt_id === att.id);

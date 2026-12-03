@@ -609,8 +609,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--source", choices=["auto", "codex", "claude", "generic"], default="auto", help="Transcript format (default: auto)")
     sp.add_argument("--file", dest="session_file", type=Path, default=None, help="Explicit path to a session JSONL file")
 
-    sp = sub.add_parser("sync-harness", parents=[common], help="Idempotently sync an Operator Harness project (.workspace/<project>) into a white-box trace")
-    sp.add_argument("--project-dir", type=Path, required=True, help="Explicit path to the Operator Harness project directory (.workspace/<project_id>)")
+    sp = sub.add_parser("sync-harness", parents=[common], help="Sync a TileLang Harness or legacy Operator Harness project into a trace")
+    sp.add_argument("--project-dir", type=Path, required=True,
+                    help="Path to .tilelang-harness/<project> or .workspace/<project>")
     sp.add_argument("--no-render", action="store_true", help="Sync events and watermark without rendering index.html")
 
     # check / guard / doctor / upgrade

@@ -40,9 +40,9 @@ def _md(title: str, fields: dict, body: str = "") -> str:
     return f"# {title}\n\n<!-- harness-metadata -->\n{meta}\n<!-- /harness-metadata -->\n\n{body}\n"
 
 
-def _build_harness_project(ws: Path, project_id: str = "topk") -> Path:
-    proj_dir = ws / ".workspace" / project_id
-    proj_rel = f".workspace/{project_id}"
+def _build_harness_project(ws: Path, project_id: str = "topk", *, state_dir: str = ".workspace") -> Path:
+    proj_dir = ws / state_dir / project_id
+    proj_rel = f"{state_dir}/{project_id}"
 
     _write_json(
         ws,
@@ -64,7 +64,7 @@ def _build_harness_project(ws: Path, project_id: str = "topk") -> Path:
     cmp_ref = _write_file(ws, f"{proj_rel}/cmp.py", "def cmp(a, b): return True\n")
     cases_ref = _write_json(ws, f"{proj_rel}/cases.json", {"cases": ["small", "primary"]})
     proto_ref = _write_file(ws, f"{proj_rel}/protocol.md", "warmup 30 repeat 50\n")
-    env_ref = _write_file(ws, ".workspace/environments/a5.md", "Ascend950PR\n")
+    env_ref = _write_file(ws, f"{state_dir}/environments/a5.md", "Ascend950PR\n")
     adapter_ref = _write_file(ws, f"{proj_rel}/adapter.py", "def run(): pass\n")
 
     plan_ref = _write_json(

@@ -48,8 +48,18 @@ function runActivity(run) {
 
 const workerPhaseLabels = {
   guard_compile: '设备外层日志 JIT 编译', setup: '加载评测计划与模块', cleanup: '同步与释放资源', prepare: '准备输入与资源', compile: 'JIT 编译', accuracy: '精度校验', benchmark: '正式测速',
-  diagnostics: '诊断采集', transfer: '传输', guard: '守卡', analysis: '分析', edit: '修改代码', report: '整理结果',
+  fallback: 'Fallback 检查', profile: 'Profiler 采集', diagnostics: '诊断采集', transfer: '传输', guard: '守卡', analysis: '分析', edit: '修改代码', report: '整理结果',
 };
+
+function phaseStatusLabel(status) {
+  return ({unobserved: '未观测到边界', end_unknown: '只有开始记录', failed: '失败', interrupted: '中断', completed: '完成'})[status] || status || '';
+}
+
+function observedPhaseLabel(span) {
+  if (span.source === 'tilelang_bench' && span.phase === 'benchmark') return '成对测速';
+  const key = span.scope === 'guard' && span.phase === 'compile' ? 'guard_compile' : span.phase;
+  return workerPhaseLabels[key] || key;
+}
 
 function requestPurpose(run, job) {
   if ((run.receipt_spans || []).some(r => r.matched_job_id === job.job_id)) {
@@ -75,26 +85,26 @@ function phaseTotals(run) {
   const totals = new Map();
   const notes = new Set();
   for (const span of run.phase_spans || []) {
-    const key = span.scope === 'guard' && span.phase === 'compile' ? 'guard_compile' : span.phase;
+    const name = observedPhaseLabel(span) + (span.source === 'tilelang_bench' ? '（本地 bench）' : '');
     if (span.status === 'unobserved') {
       notes.add(span.reason === 'info_disabled' ? '未观测到编译（INFO 日志关闭）' : '未观测到编译边界');
       continue;
     }
     if (span.status === 'end_unknown') {
-      notes.add((workerPhaseLabels[key] || key) + '已开始，结束时间未知');
+      notes.add(name + '已开始，结束时间未知');
       continue;
     }
     if (span.inside_phase || !Number.isFinite(span.duration_s)) continue;
-    const total = totals.get(key) || { seconds: 0, nested: null, approximate: false };
+    const total = totals.get(name) || { seconds: 0, nested: null, approximate: false };
     total.seconds += span.duration_s;
     if (span.compile_wall_s != null) total.nested = (total.nested || 0) + span.compile_wall_s;
     total.approximate ||= span.source === 'jit_log_seconds';
-    totals.set(key, total);
+    totals.set(name, total);
   }
-  const labels = [...totals].map(([key, v]) => {
+  const labels = [...totals].map(([name, v]) => {
     const value = v.approximate ? '约 ' + Math.round(v.seconds) + ' s' : phaseDuration(v.seconds);
     const included = v.nested == null ? '' : '（其中编译 ' + phaseDuration(v.nested) + '）';
-    return (workerPhaseLabels[key] || key) + ' ' + value + included;
+    return name + ' ' + value + included;
   });
   return [...labels, ...notes].join(' · ');
 }
@@ -754,6 +764,7 @@ function renderHarnessTimeline(el, tl, opts) {
   const usedOutcomes = new Map();
   let hasReservations = false;
   let hasAlignedReceipts = false;
+  let hasBenchPhases = false;
 
   const rowModels = runs.map(run => {
     const bars = [];
@@ -881,12 +892,16 @@ function renderHarnessTimeline(el, tl, opts) {
     }
     for (const span of run.phase_spans || []) {
       if (!span.aligned) continue;
-      const startMs = Date.parse(span.started_at), endMs = Date.parse(span.ended_at);
+      const nativeBench = span.source === 'tilelang_bench';
+      const open = nativeBench && span.status === 'end_unknown';
+      const startMs = Date.parse(span.started_at), endMs = open ? startMs : Date.parse(span.ended_at);
       if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) continue;
-      const label = [workerPhaseLabels[span.phase] || span.phase, span.case_id].filter(Boolean).join(' · ');
+      hasBenchPhases ||= nativeBench;
+      const label = [observedPhaseLabel(span), span.case_id].filter(Boolean).join(' · ');
       const entry = {layer: 'worker', runId: run.run_id, phase: span.phase, label, span,
-        color: ({compile: 'var(--day-amber, #fbbf24)', accuracy: 'var(--day-teal, #2dd4bf)', benchmark: 'var(--day-blue, #60a5fa)', diagnostics: 'var(--day-purple, #c4b5fd)'})[span.phase] || 'var(--day-secondary, #94a3b8)', startMs, endMs,
-        duration_s: span.duration_s, isPoint: startMs === endMs, sweepLabel: label};
+        color: nativeBench && span.status === 'failed' ? 'var(--day-rose, #fda4af)'
+          : ({compile: 'var(--day-amber, #fbbf24)', accuracy: 'var(--day-teal, #2dd4bf)', benchmark: 'var(--day-blue, #60a5fa)', diagnostics: 'var(--day-purple, #c4b5fd)'})[span.phase] || 'var(--day-secondary, #94a3b8)', startMs, endMs,
+        duration_s: span.duration_s, open, isPoint: startMs === endMs, sweepLabel: label};
       bars.push(entry);
       allSpans.push(entry);
     }
@@ -923,6 +938,7 @@ function renderHarnessTimeline(el, tl, opts) {
     legendItems.push(`<span class="tl-legend-item"><i class="tl-dot" style="background:${color}"></i>执行请求 · ${esc(label)}</span>`);
   }
   if (hasAlignedReceipts) legendItems.push('<span class="tl-legend-item">已对齐回执</span>');
+  if (hasBenchPhases) legendItems.push('<span class="tl-legend-item">TileLang 本地 bench 阶段</span>');
 
   const uncovered = Math.max(0, summary.wall_clock_span_s - summary.active_wall_union_s);
   const covPill = !summary.timed_run_count ? '<span class="pill">尚无完整任务计时</span>' : `<span class="pill" title="取有起止时间的任务，重叠区间只算一次。未覆盖时段的实际活动未知。">${summary.timed_run_count || 0}/${summary.run_count || 0} 个任务有计时 · 调度窗覆盖 ${fmtDur(summary.active_wall_union_s || 0)} · 窗外 ${fmtDur(uncovered)} · 任务累计 ${fmtDur(summary.cumulative_run_s || 0)}</span>`;
@@ -1001,7 +1017,8 @@ function renderHarnessTimeline(el, tl, opts) {
           } else if (sp.layer === 'worker') {
             cls += sp.phase === 'compile' ? ' source-compile' : ' source-worker';
             tipHead = sp.label;
-            tipBody = `${fmtClock(sp.startMs)} → ${fmtClock(sp.endMs)} · ${phaseDuration(sp.duration_s)} · ${sp.span.status === 'interrupted' ? '中断' : '完成'}`;
+            tipBody = `${fmtClock(sp.startMs)} → ${sp.open ? '结束时间未知' : fmtClock(sp.endMs)} · ${phaseDuration(sp.duration_s)} · ${phaseStatusLabel(sp.span.status)}`;
+            if (sp.span.source === 'tilelang_bench') tipBody += ` · 本地 bench · ${sp.span.evaluation_id}`;
             inlineTxt = sp.label;
           } else if (sp.layer === 'receipt') {
             cls += ' source-receipt';

@@ -17,6 +17,7 @@ from ..store import sha256_file
 
 SUPPORTED_SEARCH_SCHEMAS = {"operator-harness/search@1", "operator-harness/search@2"}
 SUPPORTED_PROJECT_SCHEMA = "operator-harness/project@1"
+PROJECT_STATE_DIRS = (".workspace", ".tilelang-harness")
 BACKEND_METRICS = {"cpu": "cpu_wall_ms", "torch_npu": "mean_device_busy_union_ms"}
 MAX_CODE_SNAPSHOT_BYTES = 512 * 1024
 
@@ -100,14 +101,13 @@ def _resolve_workspace_root(project_dir: Path) -> Tuple[Path, Path]:
     raw = Path(project_dir).expanduser()
     _require(not raw.is_symlink(), f"project_dir must not be a symlink: {raw}")
     _require(raw.exists() and raw.is_dir(), f"project_dir must be an existing directory: {raw}")
-    resolved = raw.resolve()
-    parent = resolved.parent
+    parent = raw.absolute().parent
     _require(
-        parent.name == ".workspace" and not parent.is_symlink(),
-        f"project_dir must reside directly under '.workspace/<project_id>', got: {resolved}",
+        parent.name in PROJECT_STATE_DIRS and not parent.is_symlink(),
+        f"project_dir must reside directly under '.workspace/' or '.tilelang-harness/', got: {raw}",
     )
-    workspace_root = parent.parent.resolve()
-    return resolved, workspace_root
+    resolved = raw.resolve()
+    return resolved, resolved.parent.parent
 
 
 def _safe_local_path(workspace_root: Path, project_dir: Path, rel_path: str) -> Path:
@@ -116,12 +116,11 @@ def _safe_local_path(workspace_root: Path, project_dir: Path, rel_path: str) -> 
     _require(not p.is_absolute(), f"expected workspace-relative path, got absolute: {rel_path}")
     resolved = (workspace_root / p).resolve()
     try:
-        resolved.relative_to(workspace_root)
+        relative = resolved.relative_to(workspace_root)
     except ValueError as exc:
         raise HarnessContractError(f"path escapes workspace_root: {rel_path}") from exc
-    ws_dir = (workspace_root / ".workspace").resolve()
-    env_dir = (ws_dir / "environments").resolve()
-    if resolved == ws_dir or ws_dir in resolved.parents:
+    if relative.parts and relative.parts[0] in PROJECT_STATE_DIRS:
+        env_dir = project_dir.parent / "environments"
         in_project = resolved == project_dir or project_dir in resolved.parents
         in_env = resolved == env_dir or env_dir in resolved.parents
         _require(in_project or in_env, f"path belongs to another project: {rel_path}")
@@ -229,8 +228,9 @@ def _logical_code_path(rel_path: str, project_id: str) -> str:
     norm = rel_path.replace("\\", "/")
     while norm.startswith("./"):
         norm = norm[2:]
+    roots = "|".join(map(re.escape, PROJECT_STATE_DIRS))
     prefix_re = re.compile(
-        r"^\.workspace/" + re.escape(project_id) + r"/(?:runs|candidates)/[^/]+/(.+)$"
+        rf"^(?:{roots})/{re.escape(project_id)}/(?:runs|candidates)/[^/]+/(.+)$"
     )
     m = prefix_re.match(norm)
     return m.group(1) if m else norm
@@ -650,46 +650,47 @@ def _detect_primary_metric_and_backend(
             f"run {run_id} unsupported evaluation-plan schema: "
             f"{plan_data.get('schema') if isinstance(plan_data, dict) else type(plan_data).__name__!r}",
         )
-        ex = plan_data.get("execution") or {}
-        backend = ex.get("backend")
-        metric = ex.get("metric") or BACKEND_METRICS.get(backend)
-        if isinstance(metric, str) and metric:
-            return metric, (str(backend) if backend else None)
+        measurement = _measurement_contract(plan_data, run.get("backend_spec"))
+        if measurement is not None:
+            return measurement["metric"], measurement["backend"]
     return None, None
 
 
-def _compute_comparison_identity(plan_data: Dict[str, Any]) -> Optional[str]:
-    """Mirror upstream `evidence.comparison_identity(data)` for `@4` evaluation plans."""
-    if not isinstance(plan_data, dict):
-        return None
-    cases = plan_data.get("cases")
-    perf_kind = plan_data.get("performance_kind")
-    statistic = plan_data.get("statistic")
+def _measurement_contract(plan_data: Dict[str, Any], backend_spec: Any = None) -> Optional[Dict[str, Any]]:
+    """Read the frozen backend, metric and receipt policy with legacy-plan defaults."""
     execution = plan_data.get("execution")
-    if not (isinstance(cases, list) and isinstance(perf_kind, str) and perf_kind and isinstance(statistic, str) and statistic and isinstance(execution, dict)):
+    if backend_spec is not None:
+        _require(
+            isinstance(backend_spec, dict) and set(backend_spec) == {"name", "metric", "requires_device_receipt"},
+            "invalid frozen backend spec",
+        )
+        backend, metric, policy = (backend_spec[k] for k in ("name", "metric", "requires_device_receipt"))
+        _require(
+            isinstance(execution, dict)
+            and isinstance(backend, str) and bool(backend.strip()) and execution.get("backend") == backend
+            and isinstance(metric, str) and bool(metric.strip()) and execution.get("metric", metric) == metric
+            and type(policy) is bool and execution.get("requires_device_receipt", policy) is policy,
+            "frozen backend, metric or receipt policy mismatches evaluation plan",
+        )
+        return {"backend": backend, "metric": metric, "requires_device_receipt": policy}
+    if not isinstance(execution, dict):
         return None
     backend = execution.get("backend")
-    metric = execution.get("metric") or BACKEND_METRICS.get(backend)
-    if not isinstance(backend, str) or not backend or not isinstance(metric, str) or not metric:
+    if not isinstance(backend, str) or not backend.strip():
         return None
-    inputs_raw = plan_data.get("inputs")
-    inputs_digests: Dict[str, str] = {}
-    if isinstance(inputs_raw, dict):
-        for k, ref in inputs_raw.items():
-            if isinstance(ref, dict) and isinstance(ref.get("sha256"), str):
-                inputs_digests[str(k)] = ref["sha256"]
-    comparison = {
-        "cases": cases,
-        "performance_kind": perf_kind,
-        "statistic": statistic,
-        "inputs": inputs_digests,
-        "measurement": {"backend": backend, "metric": metric},
-    }
-    return hashlib.sha256(json.dumps(comparison, sort_keys=True).encode("utf-8")).hexdigest()
+    metric = execution.get("metric") or BACKEND_METRICS.get(backend)
+    if not isinstance(metric, str) or not metric.strip():
+        return None
+    measurement = {"backend": backend, "metric": metric}
+    if "requires_device_receipt" in execution:
+        policy = execution["requires_device_receipt"]
+        _require(type(policy) is bool, "invalid evaluation-plan receipt policy")
+        measurement["requires_device_receipt"] = policy
+    return measurement
 
 
-def _previous_comparison_identity(plan_data: Dict[str, Any]) -> Optional[str]:
-    """Mirror upstream `evidence.previous_comparison_identity(data)` for historical `best` matching."""
+def _comparison_digest(plan_data: Dict[str, Any], measurement: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Mirror the upstream comparison hash for the supplied measurement contract."""
     if not isinstance(plan_data, dict):
         return None
     cases = plan_data.get("cases")
@@ -709,6 +710,8 @@ def _previous_comparison_identity(plan_data: Dict[str, Any]) -> Optional[str]:
         "statistic": statistic,
         "inputs": inputs_digests,
     }
+    if measurement is not None:
+        comparison["measurement"] = measurement
     return hashlib.sha256(json.dumps(comparison, sort_keys=True).encode("utf-8")).hexdigest()
 
 

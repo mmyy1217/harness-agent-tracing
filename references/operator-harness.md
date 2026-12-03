@@ -1,15 +1,18 @@
 # Operator Harness Integration (`sync-harness`)
 
-This reference documents the narrow, single-command integration boundary between `harness-tracer` (on the `operator-harness` branch) and `tile-ai/tilelang-mlir-ascend` (`harness` branch).
+`sync-harness` renders Autopilot projects from TileLang Harness and projects from the legacy Operator Harness integration in `tilelang-mlir-ascend`.
 
 ## Single Interface Command
 
 ```bash
+harness-tracer sync-harness --project-dir .tilelang-harness/<project_id> [--json]
 harness-tracer sync-harness --project-dir /path/to/workspace/.workspace/<project_id> [--json]
 ```
 
 - Always pass `--project-dir` explicitly so parallel worktrees never guess the wrong project.
+- TileLang Harness output defaults to `.tilelang-harness/<project_id>/tracing/`. Legacy projects default to `.agent-tracing/` in the workspace. Pass `--dir` to choose the output directory.
 - Validates `project.json` (`operator-harness/project@1`), `search/tree.json` (`operator-harness/search@1` or `@2`), candidate manifests (`operator-harness/candidate@2`), TASK/RESULT headers (`operator-harness/node-task@4`, `operator-harness/node-result@4`), and referenced validation/evidence SHA-256 digests.
+- A frozen run's `backend_spec` defines its measurement metric and receipt policy. Comparisons with distinct receipt policies occupy separate groups.
 - Reads facts from `search/tree.json` and accepted structured artifacts (never treats `STATE.md` as source of truth).
 - Separates candidate revisions (Attempts + source snapshots + parent-child diffs) from execution runs (multiple accuracy, performance, analysis, or closed-run items).
 - The task window spans coordinator admission through acceptance or closure. Resource reservations describe budget ownership. Execution requests span intent through their terminal event. These can overlap, and each measures a different activity.
@@ -33,3 +36,9 @@ The baseline reader follows local source links from the baseline run’s `BASELI
 2. **Live refresh.** Candidate and run registration, job transitions, measurement batches, acceptance and promotion publish ledger progress. The managed loopback viewer also checks for file-only changes to results, deliveries and referenced measurements while open. An explicit show verifies the projection and returns the live URL or a local diagnostic report.
 3. **Read-only status.** `tracing-status` compares ledger and report versions with the sync state. The project's private trace directory holds the offline viewer and any `selfcheck-report.json`.
 4. **Worker progress.** Live worker heartbeats are provisional. Final durations come from the receipt-bound stdout. Unpaired starts retain an unknown end. Nested compilation is shown inside its enclosing phase when containment is unambiguous.
+
+## TileLang Harness benchmark phases
+
+Set `TILELANG_HARNESS_TRACE_PHASES=1` for the benchmark and use the registered Autopilot run ID in `TILELANG_HARNESS_RUN`. Run the benchmark in the same workspace as the project so `sync-harness` can read `.tilelang-harness/<project>/runs/<run>/history.jsonl`.
+
+Accuracy, fallback checks, paired benchmarking, and profiling appear in the Run timeline and inspector. The inspector shows the evaluation ID and the source history path. These local observations measure host elapsed time. Device samples and acceptance evidence retain their existing formats. A start without a matching end appears as a point with an unknown duration. Phases outside the known Run window keep their observed duration in the inspector.

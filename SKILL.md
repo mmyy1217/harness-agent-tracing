@@ -5,6 +5,9 @@ description: Lightweight, pluggable DAG tracing and phase profiling for any Kern
 
 # Harness Tracer Skill
 
+For an autonomous TileLang Harness search, enable `require_case_strategies` in the project spec before freezing the exam. Register each candidate with the manifest fields returned by `store.case_strategy_fields(rows)`. Build the rows from the same per-shape route decision used by the implementation. Include the active strategies and their candidate origins for every declared case, including baseline and single-route candidates.
+
+
 Record **what you tried, what evidence motivated it, what happened, which outcomes triggered subsequent attempts, and where time was spent** — without pre-planning the graph or filling heavy forms.
 
 ## Interactive Shortcuts (`/harness-tracer <subcommand>`)

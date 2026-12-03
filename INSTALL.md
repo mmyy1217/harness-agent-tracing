@@ -33,6 +33,12 @@ Default to **workspace-scoped** installation inside the current project unless t
 
 *(If unsure which runtime the user is using, create `.agents/skills/harness-tracer`; add `.claude/skills/harness-tracer` as well if `.claude/` exists or you are Claude Code.)*
 
+To add the CPU example skill, mount `$REPO_DIR/.agents/skills/harness-tracer-example` alongside the main skill. For a Codex workspace, use the following command.
+
+```bash
+ln -sfn "$REPO_DIR/.agents/skills/harness-tracer-example" .agents/skills/harness-tracer-example
+```
+
 ### Global / User-scoped (when requested)
 
 - **Antigravity**:

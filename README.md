@@ -15,6 +15,17 @@
 
 ---
 
+## 体验 TileLang Harness 白盒时间线
+
+在 Agent 中运行 [`$harness-tracer-example`](.agents/skills/harness-tracer-example/SKILL.md)。示例会创建一个空白工作区，在本机 CPU 上优化四位整数矩阵乘法。离线页面展示循环换序、转置、尾块失败与修复、位平面归约，以及按归约深度分派后的独立复测。命令行也可以直接运行。
+
+```bash
+python3 .agents/skills/harness-tracer-example/scripts/demo.py \
+  --tilelang-harness ../tilelang-harness
+```
+
+示例需要 Python 3.10+ 和支持阶段记录的 TileLang Harness 版本。输出中的 `viewer_path` 指向离线 HTML，`cpu_diagnostic_measurements` 给出四组尺寸的本机复测结果。
+
 ## 配合 Operator Harness 使用
 
 在 Operator Harness 工作区（如 `tilelang-mlir-ascend` 的受管工作区）中，**`.workspace/<project>/`（`project.json`、`search/tree.json`、候选与评测证据）是唯一权威事实源**。

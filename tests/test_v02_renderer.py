@@ -997,6 +997,24 @@ def test_native_operator_harness_drawers_runtime(tmp_path):
             throw new Error('Missing job evidence must stay distinct from measured zero time');
         };
         renderHarnessTimeline({}, {reference_end_at: at(12), runs: [overnight], summary: {timed_run_count: 1}});
+        const native = {...overnight, jobs: [], coordinator_activities: [], phase_spans: [
+          {source: 'tilelang_bench', aligned: true, phase: 'benchmark', evaluation_id: 'ev1',
+           started_at: at(1), ended_at: at(2), duration_s: 3600, status: 'failed'},
+          {source: 'tilelang_bench', aligned: true, phase: 'profile', evaluation_id: 'ev2',
+           started_at: at(3), ended_at: null, duration_s: null, status: 'end_unknown'},
+        ]};
+        renderTimelineEngine = (_el, _opts, config) => {
+          const phases = config.allSpans.filter(x => x.layer === 'worker');
+          if (phases.length !== 2 || phases[0].label !== '成对测速' || !phases[0].color.includes('rose')
+              || !phases[1].isPoint || phases[1].duration_s !== null)
+            throw new Error('Native bench phases must distinguish failed spans and unmatched starts');
+          const ctx = {minMs: start, timeToX: ms => (ms-start)/hour*120, spanCrossesBreak: () => false};
+          const html = config.rows[0].renderRow(ctx, '', 1440);
+          for (const label of ['失败', '结束时间未知', '本地 bench', 'ev1', 'ev2']) {
+            if (!html.includes(label)) throw new Error('Native timeline missing ' + label);
+          }
+        };
+        renderHarnessTimeline({}, {reference_end_at: at(12), runs: [native], summary: {timed_run_count: 1}});
         const live = {live_phases: [{phase: 'benchmark', elapsed_s: 10}]};
         state.liveEnabled = true;
         state.liveDisconnected = true;

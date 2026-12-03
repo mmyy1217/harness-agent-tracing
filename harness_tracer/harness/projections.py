@@ -43,7 +43,10 @@ def build_comparison_groups(
                         gk
                         for gk in comparison_group_order
                         if comparison_group_meta[gk].get("comparison_source") == "plan"
-                        and comparison_group_meta[gk].get("previous_comparison_identity") == tree_best_comp
+                        and tree_best_comp in (
+                            comparison_group_meta[gk].get("previous_comparison_identity"),
+                            comparison_group_meta[gk].get("previous_measurement_identity"),
+                        )
                         and prom_cid in (comparison_group_runs.get(gk) or {})
                     ]
                     if len(hist_matches) == 1:
@@ -130,7 +133,8 @@ def build_comparison_groups(
                     fastest_ver_val = float(agg_v)
                     fastest_ver_cid = cid
 
-        gmeta_pub = {k: v for k, v in gmeta.items() if k != "previous_comparison_identity"}
+        gmeta_pub = {k: v for k, v in gmeta.items()
+                     if k not in ("previous_comparison_identity", "previous_measurement_identity")}
         comparison_groups_out.append(
             {
                 "group_id": f"G{g_idx}",
